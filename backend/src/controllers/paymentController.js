@@ -28,6 +28,57 @@ async function fetchProduct(productId) {
 }
 
 /**
+ * Helper to resolve selected variant from a product's variants array
+ */
+function resolvePaymentVariant(product, variantInput, variantIdInput) {
+  const variants = Array.isArray(product?.variants) ? product.variants : [];
+  if (variants.length === 0) return null;
+
+  const targetVar = String(variantInput || '').trim().toLowerCase();
+  const targetId = String(variantIdInput || '').trim().toLowerCase();
+
+  if (targetVar || targetId) {
+    const matched = variants.find(
+      (v) =>
+        (targetVar && String(v.size || '').trim().toLowerCase() === targetVar) ||
+        (targetId && String(v.id || v._id || '').trim().toLowerCase() === targetId)
+    );
+    if (matched) return matched;
+  }
+
+  return variants[0];
+}
+
+async function adjustMongooseProductStock(productId, variantLabelOrId, deltaQty) {
+  let prod = null;
+  if (mongoose.isValidObjectId(productId)) {
+    prod = await Product.findById(productId);
+  }
+  if (!prod) {
+    prod = await Product.findOne({ slug: String(productId).toLowerCase() });
+  }
+  if (!prod) return;
+
+  if (variantLabelOrId && Array.isArray(prod.variants) && prod.variants.length > 0) {
+    const cleanTarget = String(variantLabelOrId).trim().toLowerCase();
+    const vIdx = prod.variants.findIndex(
+      (v) =>
+        String(v.size || '').trim().toLowerCase() === cleanTarget ||
+        String(v.id || '').trim().toLowerCase() === cleanTarget
+    );
+    if (vIdx > -1) {
+      prod.variants[vIdx].stock = Math.max(0, Number(prod.variants[vIdx].stock || 0) + deltaQty);
+      prod.stock = prod.variants.reduce((sum, v) => sum + Number(v.stock || 0), 0);
+      await prod.save();
+      return;
+    }
+  }
+
+  prod.stock = Math.max(0, Number(prod.stock || 0) + deltaQty);
+  await prod.save();
+}
+
+/**
  * 1. Create Razorpay Payment Order
  * POST /api/payment/create-order
  * Body: { orderId } OR { items, shippingAddress, billingAddress, customer }
@@ -99,18 +150,39 @@ export async function createPaymentOrder(req, res) {
             message: `Product "${item.name || item.productId}" is not available`,
           });
         }
-        if (product.stock < item.quantity) {
+
+        const selectedVariant = resolvePaymentVariant(product, item.variant, item.variantId);
+        const variantLabel = selectedVariant
+          ? String(selectedVariant.size).trim()
+          : String(item.variant || '').trim();
+        const resolvedVariantId = selectedVariant
+          ? String(selectedVariant.id || variantLabel)
+          : String(item.variantId || '');
+        const availableStock = selectedVariant
+          ? Number(selectedVariant.stock ?? 0)
+          : Number(product.stock ?? 0);
+
+        if (availableStock < item.quantity) {
           return res.status(400).json({
             success: false,
-            message: `Product "${product.name}" only has ${product.stock} units in stock.`,
+            message: `Product "${product.name}${variantLabel ? ` (${variantLabel})` : ''}" only has ${availableStock} units in stock.`,
           });
         }
 
-        const price = product.discountPrice ? product.discountPrice : product.price;
+        const price = selectedVariant
+          ? Number(selectedVariant.price)
+          : (product.discountPrice ? product.discountPrice : product.price);
         calculatedItems.push({
           productId: product._id,
           name: product.name,
-          sku: product.sku || '',
+          sku: (selectedVariant && selectedVariant.sku) || product.sku || '',
+          variant: variantLabel,
+          variantId: resolvedVariantId,
+          image:
+            (selectedVariant && selectedVariant.image) ||
+            item.image ||
+            (product.images && product.images[0]) ||
+            '',
           price,
           quantity: item.quantity,
           subtotal: Math.round(price * item.quantity * 100) / 100,
@@ -299,9 +371,7 @@ export async function verifyPayment(req, res) {
 
         // Reduce stock safely after verified payment
         for (const item of existingOrder.items) {
-          await Product.findByIdAndUpdate(item.productId, {
-            $inc: { stock: -item.quantity },
-          });
+          await adjustMongooseProductStock(item.productId, item.variant || item.variantId, -item.quantity);
         }
 
         // Clear cart after successful payment
@@ -312,10 +382,7 @@ export async function verifyPayment(req, res) {
       } else {
         // Memory store update
         for (const item of existingOrder.items) {
-          const prod = await productStore.getProductById(item.productId);
-          if (prod) {
-            await productStore.updateStock(item.productId, Math.max(0, prod.stock - item.quantity));
-          }
+          await productStore.adjustVariantOrProductStock(item.productId, item.variant || item.variantId, -item.quantity);
         }
         cartStore.clearCart(existingOrder.userId);
       }
@@ -367,9 +434,7 @@ export async function verifyPayment(req, res) {
 
         // Reduce stock
         for (const item of finalItems) {
-          await Product.findByIdAndUpdate(item.productId, {
-            $inc: { stock: -item.quantity },
-          });
+          await adjustMongooseProductStock(item.productId, item.variant || item.variantId, -item.quantity);
         }
 
         // Clear cart
@@ -381,10 +446,7 @@ export async function verifyPayment(req, res) {
         completedOrder = orderStore.createOrder(newOrderPayload);
 
         for (const item of finalItems) {
-          const prod = await productStore.getProductById(item.productId);
-          if (prod) {
-            await productStore.updateStock(item.productId, Math.max(0, prod.stock - item.quantity));
-          }
+          await productStore.adjustVariantOrProductStock(item.productId, item.variant || item.variantId, -item.quantity);
         }
         cartStore.clearCart(newOrderPayload.userId);
       }
@@ -467,9 +529,7 @@ export async function handleWebhook(req, res) {
           await order.save();
 
           for (const item of order.items) {
-            await Product.findByIdAndUpdate(item.productId, {
-              $inc: { stock: -item.quantity },
-            });
+            await adjustMongooseProductStock(item.productId, item.variant || item.variantId, -item.quantity);
           }
           await Cart.findOneAndUpdate({ userId: order.userId }, { $set: { items: [], totalQuantity: 0, totalAmount: 0 } });
         }
@@ -484,8 +544,7 @@ export async function handleWebhook(req, res) {
           order.paymentDetails.razorpayPaymentId = paymentId;
           order.paymentDetails.paidAt = new Date();
           for (const item of order.items) {
-            const prod = await productStore.getProductById(item.productId);
-            if (prod) await productStore.updateStock(item.productId, Math.max(0, prod.stock - item.quantity));
+            await productStore.adjustVariantOrProductStock(item.productId, item.variant || item.variantId, -item.quantity);
           }
           cartStore.clearCart(order.userId);
         }

@@ -45,7 +45,8 @@ export default function CartPage() {
 
     productService.getProducts({ sort: 'best-selling' }).then((productsData) => {
       if (!isMounted) return;
-      const list = Array.isArray(productsData) && productsData.length > 0 ? productsData : initialProducts;
+      const rawList = productsData?.products || productsData;
+      const list = Array.isArray(rawList) && rawList.length > 0 ? rawList : initialProducts;
       syncCartPrices(list);
 
       // Filter out items already in cart for the "You may also like" ProductCard section

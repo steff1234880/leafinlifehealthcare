@@ -6,6 +6,44 @@ import path from 'path';
 
 const isDbConnected = () => mongoose.connection.readyState === 1;
 
+function parseAndNormalizeVariants(rawVariants, productSku = '') {
+  if (rawVariants === undefined) return undefined;
+  if (!rawVariants) return [];
+  let list = rawVariants;
+  if (typeof rawVariants === 'string') {
+    try {
+      list = JSON.parse(rawVariants);
+    } catch {
+      return [];
+    }
+  }
+  if (!Array.isArray(list)) return [];
+  return list
+    .filter((v) => v && String(v.size || v.label || v.ml || '').trim())
+    .map((v, idx) => {
+      const size = String(v.size || v.label || v.ml).trim();
+      const price = Math.max(0, Number(v.price) || 0);
+      const stock = Math.max(0, parseInt(v.stock ?? 0, 10) || 0);
+      const comparePrice =
+        v.comparePrice !== undefined && v.comparePrice !== null && v.comparePrice !== ''
+          ? Math.max(0, Number(v.comparePrice))
+          : null;
+      return {
+        id: String(v.id || v._id || `var-${Date.now()}-${idx}`),
+        size,
+        price,
+        comparePrice,
+        stock,
+        sku: v.sku
+          ? String(v.sku).trim().toUpperCase()
+          : productSku
+          ? `${productSku}-${size.replace(/\s+/g, '').toUpperCase()}`
+          : '',
+        image: v.image || '',
+      };
+    });
+}
+
 /**
  * @desc    Get all products with pagination, search, category filter & sorting
  * @route   GET /api/products
@@ -169,7 +207,7 @@ export const getProductById = async (req, res, next) => {
  */
 export const createProduct = async (req, res, next) => {
   try {
-    const { name, description, price, discountPrice, comparePrice, category, stock, sku, status } = req.body;
+    const { name, description, price, discountPrice, comparePrice, category, stock, sku, status, variants } = req.body;
 
     // Process uploaded files if multipart/form-data was used
     let imageUrls = [];
@@ -220,6 +258,15 @@ export const createProduct = async (req, res, next) => {
     const slug =
       req.body.slug ||
       name.toLowerCase().trim().replace(/[^a-z0-9]+/g, '-').replace(/(^-|-$)/g, '');
+    const normalizedVariants = parseAndNormalizeVariants(variants, cleanSku) || [];
+    const effectivePrice =
+      normalizedVariants.length > 0 && (price === undefined || price === '' || Number(price) === 0)
+        ? normalizedVariants[0].price
+        : Number(price);
+    const effectiveStock =
+      normalizedVariants.length > 0
+        ? normalizedVariants.reduce((sum, v) => sum + Number(v.stock || 0), 0)
+        : (stock !== undefined ? Number(stock) : 0);
 
     if (isDbConnected()) {
       const existingSku = await Product.findOne({ sku: cleanSku });
@@ -234,16 +281,17 @@ export const createProduct = async (req, res, next) => {
         name: name.trim(),
         slug,
         description: description || '',
-        price: Number(price),
+        price: effectivePrice,
         discountPrice: discountPrice ? Number(discountPrice) : null,
         comparePrice: comparePrice !== undefined && comparePrice !== null && comparePrice !== ''
           ? Number(comparePrice)
-          : (discountPrice ? Number(price) : null),
+          : (discountPrice ? Number(effectivePrice) : null),
         images: imageUrls,
         category: category.trim(),
-        stock: stock !== undefined ? Number(stock) : 0,
+        stock: effectiveStock,
         sku: cleanSku,
         status: status || 'active',
+        variants: normalizedVariants,
       });
 
       return res.status(201).json({
@@ -257,14 +305,15 @@ export const createProduct = async (req, res, next) => {
       name,
       slug,
       description,
-      price,
+      price: effectivePrice,
       discountPrice,
       comparePrice,
       images: imageUrls,
       category,
-      stock,
+      stock: effectiveStock,
       sku: cleanSku,
       status,
+      variants: normalizedVariants,
     });
 
     return res.status(201).json({
@@ -353,7 +402,7 @@ export const deleteImage = async (req, res, next) => {
 export const updateProduct = async (req, res, next) => {
   try {
     const { id } = req.params;
-    const { name, slug, description, price, discountPrice, comparePrice, category, stock, sku, status } = req.body;
+    const { name, slug, description, price, discountPrice, comparePrice, category, stock, sku, status, variants } = req.body;
 
     // Check if new images were uploaded in multipart form
     let newImages = undefined;
@@ -368,6 +417,8 @@ export const updateProduct = async (req, res, next) => {
         ? req.body.images.split(',').map((s) => s.trim())
         : [req.body.images];
     }
+
+    const parsedVariants = parseAndNormalizeVariants(variants, sku || '');
 
     if (isDbConnected()) {
       let product = null;
@@ -408,6 +459,15 @@ export const updateProduct = async (req, res, next) => {
       if (category !== undefined) product.category = category.trim();
       if (stock !== undefined) product.stock = Number(stock);
       if (status !== undefined) product.status = status;
+      if (parsedVariants !== undefined) {
+        product.variants = parseAndNormalizeVariants(variants, product.sku);
+        if (product.variants.length > 0) {
+          product.stock = product.variants.reduce((sum, v) => sum + Number(v.stock || 0), 0);
+          if (price === undefined) {
+            product.price = product.variants[0].price;
+          }
+        }
+      }
 
       await product.save();
 
@@ -430,6 +490,7 @@ export const updateProduct = async (req, res, next) => {
       stock,
       sku,
       status,
+      variants: parsedVariants,
     });
 
     return res.status(200).json({

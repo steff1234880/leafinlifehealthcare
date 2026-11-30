@@ -11,13 +11,22 @@ export default function ProductCard({
   const { setQuickViewProduct, toggleWishlist, isInWishlist } = useStore();
   const [selectedVariant, setSelectedVariant] = useState(() => {
     if (product.variants && product.variants.length > 0) {
-      return product.variants.find((v) => v.active) || product.variants[0];
+      return (
+        product.variants.find((v) => v.available !== false && v.active) ||
+        product.variants.find((v) => v.available !== false) ||
+        product.variants[0]
+      );
     }
-    return null;
+    return product.variant
+      ? { id: product.variantId || product.variant, size: product.variant, price: product.price, comparePrice: product.comparePrice, available: product.inStock !== false }
+      : null;
   });
   const [hoverImageOverride, setHoverImageOverride] = useState(null);
 
-  const wishlisted = isInWishlist(product._id);
+  const wishlisted = isInWishlist(
+    product._id,
+    selectedVariant ? selectedVariant.size : product.variant || undefined
+  );
 
   const displayPrimaryImage = hoverImageOverride || product.primaryImage;
   const displayPrice = selectedVariant
@@ -112,7 +121,7 @@ export default function ProductCard({
           <li className="m-[3px] sm:m-[5px] relative pointer-events-auto group/wish">
             <button
               type="button"
-              onClick={() => toggleWishlist(product)}
+              onClick={() => toggleWishlist(product, selectedVariant)}
               aria-label="wishlist"
               className={`w-[30px] h-[30px] rounded-full group-hover/wish:rounded-none bg-white grid place-items-center border-0 cursor-pointer shadow-sm transition-all p-0 ${wishlisted ? 'text-[#586c38]' : 'text-black hover:text-[#2f3e10]'
                 }`}

@@ -125,22 +125,42 @@ export default function ShopPage() {
           const mapped = list.map((p) => {
             const rawPrimary = (p.images && p.images[0]) || p.primaryImage || '/assets/images/prod-p2.jpg';
             const rawSecondary = (p.images && p.images[1]) || p.secondaryImage || (p.images && p.images[0]) || '/assets/images/prod-pp2.jpg';
+            const primaryImage = getProductImageUrl(rawPrimary);
             const sellingPrice = p.price;
             const comparePrice = p.comparePrice !== undefined && p.comparePrice !== null
               ? p.comparePrice
               : (p.discountPrice && p.discountPrice < p.price ? p.price : undefined);
+            const mappedVariants = Array.isArray(p.variants)
+              ? p.variants
+                  .filter((v) => v && String(v.size || '').trim())
+                  .map((v, idx) => ({
+                    ...v,
+                    id: String(v.id || v._id || `var-${idx}`),
+                    size: String(v.size).trim(),
+                    price: Number(v.price) || 0,
+                    comparePrice: v.comparePrice !== undefined && v.comparePrice !== null ? Number(v.comparePrice) : undefined,
+                    formattedPrice: `Rs. ${(Number(v.price) || 0).toFixed(2)}`,
+                    formattedComparePrice: v.comparePrice ? `Rs. ${Number(v.comparePrice).toFixed(2)}` : undefined,
+                    available: v.stock !== undefined ? Number(v.stock) > 0 : v.available !== false,
+                    image: v.image ? getProductImageUrl(v.image) : primaryImage,
+                  }))
+              : [];
 
             return {
               ...p,
               _id: p._id || p.id,
+              url: p.url || `/products/${p.slug || p._id}`,
               title: p.name || p.title,
               price: sellingPrice,
               comparePrice: comparePrice,
-              primaryImage: getProductImageUrl(rawPrimary),
+              primaryImage,
               secondaryImage: getProductImageUrl(rawSecondary),
               formattedPrice: `Rs. ${Number(sellingPrice).toFixed(2)}`,
               formattedComparePrice: comparePrice ? `Rs. ${Number(comparePrice).toFixed(2)}` : undefined,
-              inStock: p.stock !== undefined ? Number(p.stock) > 0 : true,
+              variants: mappedVariants,
+              inStock: mappedVariants.length > 0
+                ? mappedVariants.some((v) => v.available)
+                : (p.stock !== undefined ? Number(p.stock) > 0 : true),
             };
           });
           setProducts(mapped);

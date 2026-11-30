@@ -27,6 +27,60 @@ async function fetchProduct(productId) {
 }
 
 /**
+ * Helper to resolve selected variant from a product's variants array
+ */
+function resolveOrderVariant(product, variantInput, variantIdInput) {
+  const variants = Array.isArray(product?.variants) ? product.variants : [];
+  if (variants.length === 0) return null;
+
+  const targetVar = String(variantInput || '').trim().toLowerCase();
+  const targetId = String(variantIdInput || '').trim().toLowerCase();
+
+  if (targetVar || targetId) {
+    const matched = variants.find(
+      (v) =>
+        (targetVar && String(v.size || '').trim().toLowerCase() === targetVar) ||
+        (targetId && String(v.id || v._id || '').trim().toLowerCase() === targetId)
+    );
+    if (matched) return matched;
+  }
+
+  return variants[0];
+}
+
+/**
+ * Helper to adjust stock on Mongoose Product (supports variant stock + total stock)
+ */
+async function adjustMongooseProductStock(productId, variantLabelOrId, deltaQty) {
+  let prod = null;
+  if (mongoose.isValidObjectId(productId)) {
+    prod = await Product.findById(productId);
+  }
+  if (!prod) {
+    prod = await Product.findOne({ slug: String(productId).toLowerCase() });
+  }
+  if (!prod) return;
+
+  if (variantLabelOrId && Array.isArray(prod.variants) && prod.variants.length > 0) {
+    const cleanTarget = String(variantLabelOrId).trim().toLowerCase();
+    const vIdx = prod.variants.findIndex(
+      (v) =>
+        String(v.size || '').trim().toLowerCase() === cleanTarget ||
+        String(v.id || '').trim().toLowerCase() === cleanTarget
+    );
+    if (vIdx > -1) {
+      prod.variants[vIdx].stock = Math.max(0, Number(prod.variants[vIdx].stock || 0) + deltaQty);
+      prod.stock = prod.variants.reduce((sum, v) => sum + Number(v.stock || 0), 0);
+      await prod.save();
+      return;
+    }
+  }
+
+  prod.stock = Math.max(0, Number(prod.stock || 0) + deltaQty);
+  await prod.save();
+}
+
+/**
  * Calculate pricing strictly from trusted product catalog
  * Free shipping on orders over ₹499, otherwise standard ₹50 shipping charge
  */
@@ -89,19 +143,39 @@ export async function getCheckoutSummary(req, res, next) {
           message: `Product "${product.name}" is currently unavailable`,
         });
       }
-      if (product.stock < item.quantity) {
+
+      const selectedVariant = resolveOrderVariant(product, item.variant, item.variantId);
+      const variantLabel = selectedVariant
+        ? String(selectedVariant.size).trim()
+        : String(item.variant || '').trim();
+      const resolvedVariantId = selectedVariant
+        ? String(selectedVariant.id || variantLabel)
+        : String(item.variantId || '');
+      const availableStock = selectedVariant
+        ? Number(selectedVariant.stock ?? 0)
+        : Number(product.stock ?? 0);
+
+      if (availableStock < item.quantity) {
         return res.status(400).json({
           success: false,
-          message: `Only ${product.stock} units of "${product.name}" are in stock, but ${item.quantity} are in your cart`,
+          message: `Only ${availableStock} units of "${product.name}${variantLabel ? ` (${variantLabel})` : ''}" are in stock, but ${item.quantity} are in your cart`,
         });
       }
 
-      const unitPrice = product.discountPrice ? product.discountPrice : product.price;
+      const unitPrice = selectedVariant
+        ? Number(selectedVariant.price)
+        : (product.discountPrice ? product.discountPrice : product.price);
       validatedItems.push({
         productId: product._id,
         name: product.name,
-        sku: product.sku || '',
-        image: item.image || (product.images && product.images[0]) || '',
+        sku: (selectedVariant && selectedVariant.sku) || product.sku || '',
+        variant: variantLabel,
+        variantId: resolvedVariantId,
+        image:
+          (selectedVariant && selectedVariant.image) ||
+          item.image ||
+          (product.images && product.images[0]) ||
+          '',
         price: unitPrice,
         quantity: item.quantity,
         subtotal: Math.round(unitPrice * item.quantity * 100) / 100,
@@ -195,19 +269,38 @@ export async function createOrder(req, res, next) {
         });
       }
 
-      if (product.stock < qty) {
+      const selectedVariant = resolveOrderVariant(product, item.variant, item.variantId);
+      const variantLabel = selectedVariant
+        ? String(selectedVariant.size).trim()
+        : String(item.variant || '').trim();
+      const resolvedVariantId = selectedVariant
+        ? String(selectedVariant.id || variantLabel)
+        : String(item.variantId || '');
+      const availableStock = selectedVariant
+        ? Number(selectedVariant.stock ?? 0)
+        : Number(product.stock ?? 0);
+
+      if (availableStock < qty) {
         return res.status(400).json({
           success: false,
-          message: `Insufficient stock for "${product.name}". Available: ${product.stock}, requested: ${qty}`,
+          message: `Insufficient stock for "${product.name}${variantLabel ? ` (${variantLabel})` : ''}". Available: ${availableStock}, requested: ${qty}`,
         });
       }
 
-      const unitPrice = product.discountPrice ? product.discountPrice : product.price;
+      const unitPrice = selectedVariant
+        ? Number(selectedVariant.price)
+        : (product.discountPrice ? product.discountPrice : product.price);
       validatedItems.push({
         productId: product._id,
         name: product.name,
-        sku: product.sku || '',
-        image: item.image || (product.images && product.images[0]) || '',
+        sku: (selectedVariant && selectedVariant.sku) || product.sku || '',
+        variant: variantLabel,
+        variantId: resolvedVariantId,
+        image:
+          (selectedVariant && selectedVariant.image) ||
+          item.image ||
+          (product.images && product.images[0]) ||
+          '',
         price: unitPrice,
         quantity: qty,
         subtotal: Math.round(unitPrice * qty * 100) / 100,
@@ -252,9 +345,7 @@ export async function createOrder(req, res, next) {
       // If COD order, reduce stock immediately and clear user cart
       if (isCod) {
         for (const item of validatedItems) {
-          await Product.findByIdAndUpdate(item.productId, {
-            $inc: { stock: -item.quantity },
-          });
+          await adjustMongooseProductStock(item.productId, item.variant || item.variantId, -item.quantity);
         }
         await Cart.findOneAndUpdate({ userId }, { $set: { items: [], totalQuantity: 0, totalAmount: 0 } });
       }
@@ -272,10 +363,7 @@ export async function createOrder(req, res, next) {
     // If COD, adjust stock in productStore and clear user cart
     if (isCod) {
       for (const item of validatedItems) {
-        const currentProd = await productStore.getProductById(item.productId);
-        if (currentProd) {
-          await productStore.updateStock(item.productId, Math.max(0, currentProd.stock - item.quantity));
-        }
+        await productStore.adjustVariantOrProductStock(item.productId, item.variant || item.variantId, -item.quantity);
       }
       cartStore.clearCart(userId);
     }
@@ -437,9 +525,7 @@ export async function cancelOrder(req, res, next) {
 
       // Restore stock
       for (const item of order.items) {
-        await Product.findByIdAndUpdate(item.productId, {
-          $inc: { stock: item.quantity },
-        });
+        await adjustMongooseProductStock(item.productId, item.variant || item.variantId, item.quantity);
       }
 
       return res.status(200).json({
@@ -454,10 +540,7 @@ export async function cancelOrder(req, res, next) {
 
     // Restore stock
     for (const item of order.items) {
-      const prod = await productStore.getProductById(item.productId);
-      if (prod) {
-        await productStore.updateStock(item.productId, prod.stock + item.quantity);
-      }
+      await productStore.adjustVariantOrProductStock(item.productId, item.variant || item.variantId, item.quantity);
     }
 
     return res.status(200).json({
@@ -540,9 +623,7 @@ export async function updateOrderStatusAdmin(req, res, next) {
         // Restore stock if it was not already cancelled
         if (previousStatus !== 'Cancelled') {
           for (const item of order.items) {
-            await Product.findByIdAndUpdate(item.productId, {
-              $inc: { stock: item.quantity },
-            });
+            await adjustMongooseProductStock(item.productId, item.variant || item.variantId, item.quantity);
           }
         }
       }
@@ -570,10 +651,7 @@ export async function updateOrderStatusAdmin(req, res, next) {
 
     if (status === 'Cancelled' && previousStatus !== 'Cancelled') {
       for (const item of order.items) {
-        const prod = await productStore.getProductById(item.productId);
-        if (prod) {
-          await productStore.updateStock(item.productId, prod.stock + item.quantity);
-        }
+        await productStore.adjustVariantOrProductStock(item.productId, item.variant || item.variantId, item.quantity);
       }
     }
 

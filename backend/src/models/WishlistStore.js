@@ -67,21 +67,40 @@ class WishlistStore {
     return this.wishlists.get(key);
   }
 
-  addItem(userId, product) {
+  addItem(userId, product, variantObj = null) {
     const wishlist = this.getWishlist(userId);
     const pId = String(product._id || product.id || product.productId);
+    const variantLabel = variantObj
+      ? String(variantObj.size || variantObj.variant || '').trim()
+      : String(product.variant || '').trim();
+    const variantId = variantObj
+      ? String(variantObj.id || variantObj._id || variantLabel)
+      : String(product.variantId || '');
     const existingIndex = wishlist.items.findIndex(
-      (item) => String(item.productId || item._id || item.id) === pId
+      (item) =>
+        String(item.productId || item._id || item.id) === pId &&
+        String(item.variant || '').trim().toLowerCase() === variantLabel.toLowerCase()
     );
 
     if (existingIndex === -1) {
-      const price = product.discountPrice ? product.discountPrice : product.price;
+      const price = variantObj
+        ? Number(variantObj.price)
+        : (product.discountPrice ? product.discountPrice : product.price);
+      const comparePrice = variantObj
+        ? (variantObj.comparePrice ?? product.comparePrice)
+        : product.comparePrice;
+      const inStock = variantObj
+        ? (variantObj.stock !== undefined ? Number(variantObj.stock) > 0 : variantObj.available !== false)
+        : (product.stock !== undefined ? Number(product.stock) > 0 : true);
       const image =
+        (variantObj && variantObj.image) ||
         product.primaryImage ||
         (product.images && product.images.length > 0 ? product.images[0] : product.image) ||
         '';
+      const itemKey = variantLabel ? `${pId}::${variantLabel}` : pId;
 
       wishlist.items.push({
+        key: itemKey,
         productId: pId,
         _id: pId,
         id: pId,
@@ -91,8 +110,10 @@ class WishlistStore {
         image,
         primaryImage: image,
         price,
-        comparePrice: product.comparePrice,
-        inStock: product.stock !== undefined ? Number(product.stock) > 0 : true,
+        comparePrice,
+        variant: variantLabel,
+        variantId,
+        inStock,
         addedAt: new Date(),
       });
       wishlist.updatedAt = new Date();
@@ -102,12 +123,18 @@ class WishlistStore {
     return wishlist;
   }
 
-  removeItem(userId, productId) {
+  removeItem(userId, productId, variant = undefined) {
     const wishlist = this.getWishlist(userId);
     const pId = String(productId);
-    wishlist.items = wishlist.items.filter(
-      (item) => String(item.productId || item._id || item.id) !== pId
-    );
+    const hasVariantFilter = variant !== undefined && variant !== null;
+    const cleanVariant = String(variant || '').trim().toLowerCase();
+
+    wishlist.items = wishlist.items.filter((item) => {
+      const sameProd = String(item.productId || item._id || item.id) === pId;
+      if (!sameProd) return true;
+      if (!hasVariantFilter) return false;
+      return String(item.variant || '').trim().toLowerCase() !== cleanVariant;
+    });
     wishlist.updatedAt = new Date();
     this.saveToFile();
     return wishlist;

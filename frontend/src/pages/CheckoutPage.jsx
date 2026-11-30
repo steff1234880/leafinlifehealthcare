@@ -358,8 +358,11 @@ export default function CheckoutPage() {
           },
           paymentMethod: 'cod',
           customItems: cart.map((it) => ({
-            productId: it.productId || it.key,
+            productId: it.productId || String(it.key || '').split('::')[0],
             name: it.title || it.name,
+            variant: it.variant || '',
+            variantId: it.variantId || '',
+            image: it.image || '',
             quantity: it.quantity,
           })),
         });
@@ -402,8 +405,11 @@ export default function CheckoutPage() {
         amount: grandTotal,
         currency: 'INR',
         items: cart.map((it) => ({
-          productId: it.productId || it.key,
+          productId: it.productId || String(it.key || '').split('::')[0],
           name: it.title || it.name,
+          variant: it.variant || '',
+          variantId: it.variantId || '',
+          image: it.image || '',
           quantity: it.quantity,
         })),
         customer: orderMetadata.customer,

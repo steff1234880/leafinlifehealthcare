@@ -102,6 +102,34 @@ export default function ProductDetailsPage() {
         ? rawProd.comparePrice
         : (rawProd.discountPrice && rawProd.discountPrice < rawProd.price ? rawProd.price : undefined);
 
+      const primaryImgUrl = getProductImageUrl(rawPrimary);
+      const normalizedVariants = Array.isArray(rawProd.variants)
+        ? rawProd.variants
+            .filter((v) => v && String(v.size || v.label || v.ml || '').trim())
+            .map((v, idx) => {
+              const vPrice = Number(v.price) || 0;
+              const vCompare =
+                v.comparePrice !== undefined && v.comparePrice !== null && v.comparePrice !== ''
+                  ? Number(v.comparePrice)
+                  : undefined;
+              const vStock = v.stock !== undefined ? Number(v.stock) : undefined;
+              const vAvail = vStock !== undefined ? vStock > 0 : v.available !== false;
+              return {
+                ...v,
+                id: String(v.id || v._id || `var-${idx}`),
+                size: String(v.size || v.label || v.ml).trim(),
+                price: vPrice,
+                comparePrice: vCompare,
+                stock: vStock,
+                available: vAvail,
+                active: Boolean(v.active),
+                formattedPrice: `Rs. ${vPrice.toFixed(2)}`,
+                formattedComparePrice: vCompare ? `Rs. ${vCompare.toFixed(2)}` : undefined,
+                image: v.image ? getProductImageUrl(v.image) : primaryImgUrl,
+              };
+            })
+        : [];
+
       const resolvedProduct = {
         ...rawProd,
         _id: rawProd._id || rawProd.id,
@@ -111,9 +139,12 @@ export default function ProductDetailsPage() {
         originalPrice: comparePrice,
         formattedPrice: `Rs. ${Number(sellingPrice).toFixed(2)}`,
         formattedComparePrice: comparePrice ? `Rs. ${Number(comparePrice).toFixed(2)}` : undefined,
-        primaryImage: getProductImageUrl(rawPrimary),
+        primaryImage: primaryImgUrl,
         images: rawGallery.map((img) => getProductImageUrl(img)),
-        inStock: rawProd.stock !== undefined ? Number(rawProd.stock) > 0 : true,
+        variants: normalizedVariants,
+        inStock: normalizedVariants.length > 0
+          ? normalizedVariants.some((v) => v.available)
+          : (rawProd.stock !== undefined ? Number(rawProd.stock) > 0 : true),
         reviews: rawProd.reviews || [],
       };
 
@@ -127,26 +158,44 @@ export default function ProductDetailsPage() {
           const relCompare = p.comparePrice !== undefined && p.comparePrice !== null
             ? p.comparePrice
             : (p.discountPrice && p.discountPrice < p.price ? p.price : undefined);
+          const relPrimary = getProductImageUrl((p.images && p.images[0]) || p.primaryImage || '/assets/images/prod-p2.jpg');
+          const relVariants = Array.isArray(p.variants)
+            ? p.variants
+                .filter((v) => v && String(v.size || '').trim())
+                .map((v, idx) => ({
+                  ...v,
+                  id: String(v.id || v._id || `var-${idx}`),
+                  size: String(v.size).trim(),
+                  price: Number(v.price) || 0,
+                  formattedPrice: `Rs. ${(Number(v.price) || 0).toFixed(2)}`,
+                  available: v.stock !== undefined ? Number(v.stock) > 0 : v.available !== false,
+                  image: v.image ? getProductImageUrl(v.image) : relPrimary,
+                }))
+            : [];
 
           return {
             ...p,
             _id: p._id || p.id,
+            url: p.url || `/products/${p.slug || p._id}`,
             title: p.name || p.title,
             price: relSelling,
             comparePrice: relCompare,
             formattedPrice: `Rs. ${Number(relSelling).toFixed(2)}`,
             formattedComparePrice: relCompare ? `Rs. ${Number(relCompare).toFixed(2)}` : undefined,
-            primaryImage: getProductImageUrl((p.images && p.images[0]) || p.primaryImage || '/assets/images/prod-p2.jpg'),
+            primaryImage: relPrimary,
             secondaryImage: getProductImageUrl((p.images && p.images[1]) || (p.images && p.images[0]) || '/assets/images/prod-pp2.jpg'),
-            inStock: p.stock !== undefined ? Number(p.stock) > 0 : true,
+            variants: relVariants,
+            inStock: relVariants.length > 0
+              ? relVariants.some((v) => v.available)
+              : (p.stock !== undefined ? Number(p.stock) > 0 : true),
           };
         });
       setRelatedProducts(mappedRel);
 
-      // Initialize default variant
+      // Initialize default variant (prefer first available variant so user can buy immediately)
       if (resolvedProduct.variants && resolvedProduct.variants.length > 0) {
         const defaultVar =
-          resolvedProduct.variants.find((v) => v.active) ||
+          resolvedProduct.variants.find((v) => v.available && v.active) ||
           resolvedProduct.variants.find((v) => v.available) ||
           resolvedProduct.variants[0];
         setSelectedVariant(defaultVar);
@@ -211,7 +260,10 @@ export default function ProductDetailsPage() {
     : null;
 
   const isAvailable = selectedVariant ? selectedVariant.available : product.inStock;
-  const wishlisted = isInWishlist(product._id);
+  const wishlisted = isInWishlist(
+    product._id,
+    selectedVariant ? selectedVariant.size : undefined
+  );
 
   // Handle Variant Selection (updates price, availability, and switches active gallery image if variant has its own image)
   const handleSelectVariant = (variant) => {
@@ -843,7 +895,7 @@ export default function ProductDetailsPage() {
                         {/* Wishlist Button */}
                         <button
                           type="button"
-                          onClick={() => toggleWishlist(product)}
+                          onClick={() => toggleWishlist(product, selectedVariant)}
                           aria-label="Add to wishlist"
                           title={wishlisted ? 'Remove from wishlist' : 'Add to wishlist'}
                           className={`h-[4.4rem] w-[4.8rem] flex items-center justify-center border transition-all duration-300 cursor-pointer ${

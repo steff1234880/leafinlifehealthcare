@@ -20,6 +20,16 @@ const cartItemSchema = new mongoose.Schema(
       required: true,
       min: 0,
     },
+    variant: {
+      type: String,
+      default: '',
+      trim: true,
+    },
+    variantId: {
+      type: String,
+      default: '',
+      trim: true,
+    },
     quantity: {
       type: Number,
       required: true,

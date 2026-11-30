@@ -81,33 +81,48 @@ class CartStore {
     return cart;
   }
 
-  addItem(userId, product, quantity) {
+  matchesCartItem(item, productId, variant = '') {
+    const cleanTargetVar = String(variant || '').trim().toLowerCase();
+    const cleanItemVar = String(item.variant || '').trim().toLowerCase();
+    return String(item.productId) === String(productId) && cleanItemVar === cleanTargetVar;
+  }
+
+  addItem(userId, product, quantity, variantObj = null) {
     const cart = this.getCart(userId);
-    const existingIndex = cart.items.findIndex(
-      (item) => String(item.productId) === String(product._id)
+    const variantLabel = variantObj ? String(variantObj.size || variantObj.variant || '').trim() : '';
+    const variantId = variantObj ? String(variantObj.id || variantObj._id || variantLabel) : '';
+    const existingIndex = cart.items.findIndex((item) =>
+      this.matchesCartItem(item, product._id, variantLabel)
     );
 
-    const price = product.discountPrice ? product.discountPrice : product.price;
+    const price = variantObj
+      ? Number(variantObj.price)
+      : (product.discountPrice ? product.discountPrice : product.price);
+    const availableStock = variantObj ? Number(variantObj.stock ?? 0) : Number(product.stock ?? 0);
     const image =
-      (product.images && product.images.length > 0 ? product.images[0] : product.image) || '';
+      (variantObj && variantObj.image) ||
+      (product.images && product.images.length > 0 ? product.images[0] : product.image) ||
+      '';
 
     if (existingIndex > -1) {
       // Prevent duplicate entry: update quantity on existing entry
       const newQty = cart.items[existingIndex].quantity + quantity;
-      if (newQty > product.stock) {
+      if (newQty > availableStock) {
         const err = new Error(
-          `Requested total quantity (${newQty}) exceeds available stock (${product.stock}) for "${product.name}"`
+          `Requested total quantity (${newQty}) exceeds available stock (${availableStock}) for "${product.name}${variantLabel ? ` (${variantLabel})` : ''}"`
         );
         err.statusCode = 400;
         throw err;
       }
       cart.items[existingIndex].quantity = newQty;
       cart.items[existingIndex].price = price;
+      cart.items[existingIndex].variant = variantLabel;
+      cart.items[existingIndex].variantId = variantId;
       cart.items[existingIndex].subtotal = Math.round(price * newQty * 100) / 100;
     } else {
-      if (quantity > product.stock) {
+      if (quantity > availableStock) {
         const err = new Error(
-          `Requested quantity (${quantity}) exceeds available stock (${product.stock}) for "${product.name}"`
+          `Requested quantity (${quantity}) exceeds available stock (${availableStock}) for "${product.name}${variantLabel ? ` (${variantLabel})` : ''}"`
         );
         err.statusCode = 400;
         throw err;
@@ -117,6 +132,8 @@ class CartStore {
         name: product.name,
         image,
         price,
+        variant: variantLabel,
+        variantId,
         quantity,
         subtotal: Math.round(price * quantity * 100) / 100,
       });
@@ -125,10 +142,13 @@ class CartStore {
     return this.recalculate(cart);
   }
 
-  updateItemQuantity(userId, product, quantity) {
+  updateItemQuantity(userId, product, quantity, variantObj = null, rawVariant = '') {
     const cart = this.getCart(userId);
-    const index = cart.items.findIndex(
-      (item) => String(item.productId) === String(product._id)
+    const variantLabel = variantObj
+      ? String(variantObj.size || variantObj.variant || '').trim()
+      : String(rawVariant || '').trim();
+    const index = cart.items.findIndex((item) =>
+      this.matchesCartItem(item, product._id, variantLabel)
     );
 
     if (index === -1) {
@@ -141,14 +161,17 @@ class CartStore {
       // Remove item if quantity is set to 0 or less
       cart.items.splice(index, 1);
     } else {
-      if (quantity > product.stock) {
+      const availableStock = variantObj ? Number(variantObj.stock ?? 0) : Number(product.stock ?? 0);
+      if (quantity > availableStock) {
         const err = new Error(
-          `Requested quantity (${quantity}) exceeds available stock (${product.stock}) for "${product.name}"`
+          `Requested quantity (${quantity}) exceeds available stock (${availableStock}) for "${product.name}${variantLabel ? ` (${variantLabel})` : ''}"`
         );
         err.statusCode = 400;
         throw err;
       }
-      const price = product.discountPrice ? product.discountPrice : product.price;
+      const price = variantObj
+        ? Number(variantObj.price)
+        : (product.discountPrice ? product.discountPrice : product.price);
       cart.items[index].quantity = quantity;
       cart.items[index].price = price;
       cart.items[index].subtotal = Math.round(price * quantity * 100) / 100;
@@ -157,10 +180,10 @@ class CartStore {
     return this.recalculate(cart);
   }
 
-  removeItem(userId, productId) {
+  removeItem(userId, productId, variant = '') {
     const cart = this.getCart(userId);
-    const index = cart.items.findIndex(
-      (item) => String(item.productId) === String(productId)
+    const index = cart.items.findIndex((item) =>
+      this.matchesCartItem(item, productId, variant)
     );
 
     if (index === -1) {

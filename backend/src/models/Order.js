@@ -14,6 +14,16 @@ const orderItemSchema = new mongoose.Schema(
       type: String,
       default: '',
     },
+    variant: {
+      type: String,
+      default: '',
+      trim: true,
+    },
+    variantId: {
+      type: String,
+      default: '',
+      trim: true,
+    },
     image: {
       type: String,
       default: '',

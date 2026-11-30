@@ -1,5 +1,45 @@
 import mongoose from 'mongoose';
 
+const productVariantSchema = new mongoose.Schema(
+  {
+    id: {
+      type: String,
+      default: '',
+    },
+    size: {
+      type: String,
+      required: [true, 'Please provide variant size/ML'],
+      trim: true,
+    },
+    price: {
+      type: Number,
+      required: [true, 'Please provide variant price'],
+      min: [0, 'Variant price cannot be negative'],
+    },
+    comparePrice: {
+      type: Number,
+      default: null,
+      min: [0, 'Compare price cannot be negative'],
+    },
+    stock: {
+      type: Number,
+      required: [true, 'Please provide variant stock quantity'],
+      default: 0,
+      min: [0, 'Variant stock cannot be negative'],
+    },
+    sku: {
+      type: String,
+      default: '',
+      trim: true,
+    },
+    image: {
+      type: String,
+      default: '',
+    },
+  },
+  { _id: false }
+);
+
 const productSchema = new mongoose.Schema(
   {
     name: {
@@ -61,6 +101,10 @@ const productSchema = new mongoose.Schema(
       type: String,
       enum: ['active', 'inactive', 'draft', 'archived'],
       default: 'active',
+    },
+    variants: {
+      type: [productVariantSchema],
+      default: [],
     },
   },
   {

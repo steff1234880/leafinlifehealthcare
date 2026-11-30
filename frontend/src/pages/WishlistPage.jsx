@@ -8,7 +8,7 @@ import { useAuth } from '../context/AuthContext';
 export default function WishlistPage() {
   const navigate = useNavigate();
   const { user, loading: authLoading, isAuthenticated, logout } = useAuth();
-  const { wishlist, wishlistCount, loadingWishlist } = useStore();
+  const { wishlist, wishlistCount, loadingWishlist, addToCart, toggleWishlist } = useStore();
 
   useEffect(() => {
     window.scrollTo({ top: 0, behavior: 'smooth' });
@@ -93,24 +93,68 @@ export default function WishlistPage() {
               </div>
             ) : (
               <div className="grid grid-cols-1 sm:grid-cols-2 xl:grid-cols-3 gap-6">
-                {wishlist.map((item) => {
+                {wishlist.map((item, idx) => {
+                  const pId = item.productId || item._id || item.id;
+                  const itemSlug = item.slug || pId;
                   const normalizedProduct = {
-                    _id: item.productId || item._id || item.id,
+                    _id: pId,
+                    url: `/products/${itemSlug}`,
                     name: item.name || item.title,
                     title: item.title || item.name,
                     slug: item.slug,
                     price: item.price,
                     comparePrice: item.comparePrice,
+                    variant: item.variant || '',
+                    variantId: item.variantId || '',
                     primaryImage: item.image || item.primaryImage,
                     secondaryImage: item.image || item.primaryImage,
                     inStock: item.inStock !== undefined ? item.inStock : true,
                   };
+                  const cardKey = item.key || (item.variant ? `${pId}::${item.variant}` : `${pId}-${idx}`);
 
                   return (
-                    <ProductCard
-                      key={String(normalizedProduct._id)}
-                      product={normalizedProduct}
-                    />
+                    <div key={cardKey} className="flex flex-col border border-stone-200 rounded-lg p-4 bg-white shadow-xs">
+                      <ProductCard product={normalizedProduct} />
+                      <div className="mt-3 pt-3 border-t border-stone-100 flex flex-col gap-2">
+                        {item.variant && (
+                          <div className="text-center">
+                            <span className="inline-block px-2.5 py-0.5 rounded bg-[#fef9ea] border border-[#586c38]/30 text-[#2f3e10] text-xs font-semibold">
+                              Size: {item.variant}
+                            </span>
+                          </div>
+                        )}
+                        <div className="flex items-center gap-2">
+                          <button
+                            type="button"
+                            disabled={normalizedProduct.inStock === false}
+                            onClick={() =>
+                              addToCart(
+                                normalizedProduct,
+                                item.variant
+                                  ? { id: item.variantId || item.variant, size: item.variant, price: item.price, image: normalizedProduct.primaryImage, available: normalizedProduct.inStock }
+                                  : null,
+                                1
+                              )
+                            }
+                            className="flex-1 py-2 px-3 bg-[#586c38] hover:bg-[#2f3e10] text-white text-xs font-semibold uppercase tracking-wider rounded transition cursor-pointer disabled:opacity-50"
+                          >
+                            {normalizedProduct.inStock === false ? 'Sold Out' : 'Add to Cart'}
+                          </button>
+                          <button
+                            type="button"
+                            onClick={() =>
+                              toggleWishlist(
+                                normalizedProduct,
+                                item.variant ? { id: item.variantId || item.variant, size: item.variant, price: item.price } : null
+                              )
+                            }
+                            className="py-2 px-3 bg-stone-100 hover:bg-red-50 hover:text-red-600 text-stone-600 text-xs font-semibold rounded transition cursor-pointer"
+                          >
+                            Remove
+                          </button>
+                        </div>
+                      </div>
+                    </div>
                   );
                 })}
               </div>

@@ -16,6 +16,34 @@ import {
   slidingRibbon2Data,
 } from '../data/homeData';
 
+function normalizeProductVariants(rawVariants, fallbackImage = '') {
+  if (!Array.isArray(rawVariants) || rawVariants.length === 0) return [];
+  return rawVariants
+    .filter((v) => v && String(v.size || v.label || v.ml || '').trim())
+    .map((v, idx) => {
+      const price = Number(v.price) || 0;
+      const comparePrice =
+        v.comparePrice !== undefined && v.comparePrice !== null && v.comparePrice !== ''
+          ? Number(v.comparePrice)
+          : undefined;
+      const stock = v.stock !== undefined ? Number(v.stock) : undefined;
+      const available = stock !== undefined ? stock > 0 : v.available !== false;
+      return {
+        ...v,
+        id: String(v.id || v._id || `var-${idx}`),
+        size: String(v.size || v.label || v.ml).trim(),
+        price,
+        comparePrice,
+        stock,
+        available,
+        active: idx === 0 || Boolean(v.active),
+        formattedPrice: `Rs. ${price.toFixed(2)}`,
+        formattedComparePrice: comparePrice ? `Rs. ${comparePrice.toFixed(2)}` : undefined,
+        image: v.image ? getProductImageUrl(v.image) : fallbackImage,
+      };
+    });
+}
+
 /**
  * 1. Product & Category Services
  */
@@ -28,6 +56,8 @@ export const productService = {
         return data.products.map((p) => {
           const rawPrimary = (p.images && p.images[0]) || p.primaryImage || '/assets/images/prod-p2.jpg';
           const rawSecondary = (p.images && p.images[1]) || (p.images && p.images[0]) || '/assets/images/prod-pp2.jpg';
+          const primaryImage = getProductImageUrl(rawPrimary);
+          const variants = normalizeProductVariants(p.variants, primaryImage);
           const sellingPrice = p.price;
           const comparePrice = p.comparePrice !== undefined && p.comparePrice !== null
             ? p.comparePrice
@@ -36,14 +66,18 @@ export const productService = {
           return {
             ...p,
             _id: p._id || p.id,
+            url: p.url || `/products/${p.slug || p._id}`,
             title: p.name || p.title,
             price: sellingPrice,
             comparePrice: comparePrice,
             formattedPrice: `Rs. ${Number(sellingPrice).toFixed(2)}`,
             formattedComparePrice: comparePrice ? `Rs. ${Number(comparePrice).toFixed(2)}` : undefined,
-            primaryImage: getProductImageUrl(rawPrimary),
+            primaryImage,
             secondaryImage: getProductImageUrl(rawSecondary),
-            inStock: p.stock !== undefined ? Number(p.stock) > 0 : true,
+            variants,
+            inStock: variants.length > 0
+              ? variants.some((v) => v.available)
+              : (p.stock !== undefined ? Number(p.stock) > 0 : true),
           };
         });
       }
@@ -64,13 +98,43 @@ export const productService = {
     if (limit) query.set('limit', limit);
 
     const { data } = await apiClient.get(`/products?${query.toString()}`);
+    if (data && Array.isArray(data.products)) {
+      data.products = data.products.map((p) => {
+        const rawPrimary = (p.images && p.images[0]) || p.primaryImage || '/assets/images/prod-p2.jpg';
+        const primaryImage = getProductImageUrl(rawPrimary);
+        const variants = normalizeProductVariants(p.variants, primaryImage);
+        return {
+          ...p,
+          _id: p._id || p.id,
+          url: p.url || `/products/${p.slug || p._id}`,
+          title: p.name || p.title,
+          primaryImage,
+          variants,
+          inStock: variants.length > 0 ? variants.some((v) => v.available) : (p.stock !== undefined ? Number(p.stock) > 0 : true),
+        };
+      });
+    }
     return data;
   },
 
   // Search products by name, description, or SKU
   searchProducts: async (q) => {
     const { data } = await apiClient.get(`/products/search?q=${encodeURIComponent(q)}`);
-    return data;
+    const list = data?.products || (Array.isArray(data) ? data : []);
+    return list.map((p) => {
+      const rawPrimary = (p.images && p.images[0]) || p.primaryImage || '/assets/images/prod-p2.jpg';
+      const primaryImage = getProductImageUrl(rawPrimary);
+      const variants = normalizeProductVariants(p.variants, primaryImage);
+      return {
+        ...p,
+        _id: p._id || p.id,
+        url: p.url || `/products/${p.slug || p._id}`,
+        title: p.name || p.title,
+        primaryImage,
+        formattedPrice: `Rs. ${Number(p.price || 0).toFixed(2)}`,
+        variants,
+      };
+    });
   },
 
   // Get single product by ID or Slug
@@ -131,20 +195,21 @@ export const cartService = {
   },
 
   // Add item to cart
-  addToCart: async (productId, quantity = 1) => {
-    const { data } = await apiClient.post('/cart', { productId, quantity });
+  addToCart: async (productId, quantity = 1, variant = '', variantId = '') => {
+    const { data } = await apiClient.post('/cart', { productId, quantity, variant, variantId });
     return data.cart || data;
   },
 
   // Update item quantity
-  updateItemQuantity: async (productId, quantity) => {
-    const { data } = await apiClient.put(`/cart/${productId}`, { quantity });
+  updateItemQuantity: async (productId, quantity, variant = '', variantId = '') => {
+    const { data } = await apiClient.put(`/cart/${productId}`, { quantity, variant, variantId });
     return data.cart || data;
   },
 
   // Remove item from cart
-  removeItem: async (productId) => {
-    const { data } = await apiClient.delete(`/cart/${productId}`);
+  removeItem: async (productId, variant = undefined) => {
+    const query = variant !== undefined ? `?variant=${encodeURIComponent(variant)}` : '';
+    const { data } = await apiClient.delete(`/cart/${productId}${query}`);
     return data.cart || data;
   },
 
@@ -182,14 +247,15 @@ export const wishlistService = {
   },
 
   // Add item to wishlist
-  addToWishlist: async (productId, product) => {
-    const { data } = await apiClient.post('/wishlist', { productId, product });
+  addToWishlist: async (productId, product, variant = '', variantId = '') => {
+    const { data } = await apiClient.post('/wishlist', { productId, product, variant, variantId });
     return data.wishlist || data;
   },
 
   // Remove item from wishlist
-  removeFromWishlist: async (productId) => {
-    const { data } = await apiClient.delete(`/wishlist/${productId}`);
+  removeFromWishlist: async (productId, variant = undefined) => {
+    const query = variant !== undefined ? `?variant=${encodeURIComponent(variant)}` : '';
+    const { data } = await apiClient.delete(`/wishlist/${productId}${query}`);
     return data.wishlist || data;
   },
 };

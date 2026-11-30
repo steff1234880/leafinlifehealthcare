@@ -66,7 +66,7 @@ export async function getWishlist(req, res, next) {
 export async function addToWishlist(req, res, next) {
   try {
     const userId = req.user.id;
-    const { productId, product: customProduct } = req.body;
+    const { productId, variant, variantId, product: customProduct } = req.body;
 
     const targetId = productId || customProduct?._id || customProduct?.id;
     if (!targetId) {
@@ -85,8 +85,48 @@ export async function addToWishlist(req, res, next) {
     }
 
     const pId = String(product._id || product.id || targetId);
-    const itemPrice = product.discountPrice ? product.discountPrice : product.price;
+    const requestedVariant = variant || customProduct?.variant || '';
+    const requestedVariantId = variantId || customProduct?.variantId || '';
+
+    let matchedVariant = null;
+    if (Array.isArray(product.variants) && product.variants.length > 0) {
+      if (requestedVariant || requestedVariantId) {
+        matchedVariant = product.variants.find(
+          (v) =>
+            (requestedVariant && String(v.size || '').trim().toLowerCase() === String(requestedVariant).trim().toLowerCase()) ||
+            (requestedVariantId && String(v.id || '').trim().toLowerCase() === String(requestedVariantId).trim().toLowerCase())
+        );
+      }
+      if (!matchedVariant && requestedVariant && customProduct?.price !== undefined) {
+        matchedVariant = {
+          id: requestedVariantId || requestedVariant,
+          size: String(requestedVariant).trim(),
+          price: Number(customProduct.price),
+          comparePrice: customProduct.comparePrice,
+          stock: customProduct.inStock === false ? 0 : 10,
+        };
+      }
+    }
+
+    const variantLabel = matchedVariant
+      ? String(matchedVariant.size).trim()
+      : String(requestedVariant || '').trim();
+    const resolvedVariantId = matchedVariant
+      ? String(matchedVariant.id || variantLabel)
+      : String(requestedVariantId || '');
+    const itemPrice = matchedVariant
+      ? Number(matchedVariant.price)
+      : (customProduct?.price !== undefined && variantLabel
+          ? Number(customProduct.price)
+          : (product.discountPrice ? product.discountPrice : product.price));
+    const itemComparePrice = matchedVariant
+      ? (matchedVariant.comparePrice ?? product.comparePrice)
+      : (customProduct?.comparePrice ?? product.comparePrice);
+    const itemInStock = matchedVariant
+      ? Number(matchedVariant.stock ?? 0) > 0
+      : (product.stock !== undefined ? Number(product.stock) > 0 : true);
     const itemImage =
+      (matchedVariant && matchedVariant.image) ||
       product.primaryImage ||
       (product.images && product.images.length > 0 ? product.images[0] : product.image) ||
       '';
@@ -98,7 +138,9 @@ export async function addToWishlist(req, res, next) {
       }
 
       const existingIndex = wishlist.items.findIndex(
-        (it) => String(it.productId) === pId
+        (it) =>
+          String(it.productId) === pId &&
+          String(it.variant || '').trim().toLowerCase() === variantLabel.toLowerCase()
       );
 
       if (existingIndex === -1) {
@@ -109,8 +151,10 @@ export async function addToWishlist(req, res, next) {
           slug: product.slug,
           image: itemImage,
           price: itemPrice,
-          comparePrice: product.comparePrice,
-          inStock: product.stock !== undefined ? Number(product.stock) > 0 : true,
+          comparePrice: itemComparePrice,
+          variant: variantLabel,
+          variantId: resolvedVariantId,
+          inStock: itemInStock,
           addedAt: new Date(),
         });
         await wishlist.save();
@@ -123,7 +167,11 @@ export async function addToWishlist(req, res, next) {
       });
     }
 
-    const updated = wishlistStore.addItem(userId, product);
+    const updated = wishlistStore.addItem(
+      userId,
+      product,
+      matchedVariant || (variantLabel ? { id: resolvedVariantId, size: variantLabel, price: itemPrice, comparePrice: itemComparePrice, stock: itemInStock ? 10 : 0, image: itemImage } : null)
+    );
     return res.status(200).json({
       success: true,
       message: 'Added to wishlist',
@@ -143,6 +191,7 @@ export async function removeFromWishlist(req, res, next) {
   try {
     const userId = req.user.id;
     const { productId } = req.params;
+    const variantQuery = req.query.variant;
 
     if (isDbConnected()) {
       let wishlist = await Wishlist.findOne({ userId });
@@ -153,9 +202,12 @@ export async function removeFromWishlist(req, res, next) {
         });
       }
 
-      wishlist.items = wishlist.items.filter(
-        (it) => String(it.productId) !== String(productId)
-      );
+      wishlist.items = wishlist.items.filter((it) => {
+        const sameProduct = String(it.productId) === String(productId);
+        if (!sameProduct) return true;
+        if (variantQuery === undefined) return false;
+        return String(it.variant || '').trim().toLowerCase() !== String(variantQuery || '').trim().toLowerCase();
+      });
       await wishlist.save();
 
       return res.status(200).json({
@@ -165,7 +217,7 @@ export async function removeFromWishlist(req, res, next) {
       });
     }
 
-    const updated = wishlistStore.removeItem(userId, productId);
+    const updated = wishlistStore.removeItem(userId, productId, variantQuery);
     return res.status(200).json({
       success: true,
       message: 'Removed from wishlist',

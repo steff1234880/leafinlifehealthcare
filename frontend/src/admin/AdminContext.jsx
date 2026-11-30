@@ -44,6 +44,19 @@ export function AdminProvider({ children }) {
           ? p.comparePrice
           : (p.discountPrice && p.discountPrice < p.price ? p.price : undefined);
 
+        const mappedVariants = Array.isArray(p.variants)
+          ? p.variants.map((v, idx) => ({
+              id: v.id || v._id || `var-${idx}`,
+              size: v.size || '',
+              price: Number(v.price) || 0,
+              comparePrice: v.comparePrice !== undefined && v.comparePrice !== null ? Number(v.comparePrice) : null,
+              stock: v.stock !== undefined ? Number(v.stock) : 0,
+              sku: v.sku || '',
+              image: v.image || '',
+              available: v.stock !== undefined ? Number(v.stock) > 0 : v.available !== false,
+            }))
+          : [];
+
         return {
           ...p,
           _id: p._id || p.id,
@@ -53,9 +66,12 @@ export function AdminProvider({ children }) {
           comparePrice: compareAtPrice,
           primaryImage: getProductImageUrl(rawPrimary),
           stock: p.stock !== undefined ? p.stock : 0,
-          inStock: Number(p.stock) > 0,
+          inStock: mappedVariants.length > 0
+            ? mappedVariants.some((v) => Number(v.stock) > 0)
+            : Number(p.stock) > 0,
           sku: p.sku || `LIL-${p._id}`,
           status: p.status || 'active',
+          variants: mappedVariants,
         };
       });
       setProducts(mapped);
@@ -209,6 +225,7 @@ export function AdminProvider({ children }) {
         sku: productData.sku || `SKU-LIL-${Date.now().toString().slice(-4)}`,
         images: finalImages,
         status: 'active',
+        variants: Array.isArray(productData.variants) ? productData.variants : [],
       });
       await loadProducts();
       return created;
@@ -249,6 +266,7 @@ export function AdminProvider({ children }) {
         category: updatedFields.category,
         sku: updatedFields.sku,
         status: updatedFields.status,
+        variants: updatedFields.variants !== undefined ? updatedFields.variants : undefined,
       };
 
       // Only pass images if a new image was uploaded or provided, preserving existing otherwise

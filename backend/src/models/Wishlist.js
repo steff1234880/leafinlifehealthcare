@@ -29,6 +29,16 @@ const wishlistItemSchema = new mongoose.Schema(
     comparePrice: {
       type: Number,
     },
+    variant: {
+      type: String,
+      default: '',
+      trim: true,
+    },
+    variantId: {
+      type: String,
+      default: '',
+      trim: true,
+    },
     inStock: {
       type: Boolean,
       default: true,
