@@ -296,8 +296,25 @@ export default function ProductDetailsPage() {
 
   const handleBuyNow = () => {
     if (!isAvailable) return;
-    addToCart(product, selectedVariant, quantity);
-    navigate('/cart');
+    const variantLabel =
+      typeof selectedVariant === 'object' && selectedVariant !== null
+        ? selectedVariant.label || selectedVariant.size || ''
+        : selectedVariant || product.size || '';
+    const unitPrice =
+      typeof selectedVariant === 'object' && selectedVariant !== null && selectedVariant.price != null
+        ? Number(selectedVariant.price)
+        : Number(product.price || 0);
+    const buyNowItem = {
+      productId: product._id || product.id,
+      _id: product._id || product.id,
+      name: product.name,
+      slug: product.slug,
+      image: product.images?.[0] || product.image || '',
+      price: unitPrice,
+      variant: variantLabel,
+      quantity: Number(quantity || 1),
+    };
+    navigate('/checkout', { state: { buyNowItem } });
   };
 
   // Share Copy Link handler
