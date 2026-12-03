@@ -152,8 +152,9 @@ export default function CheckoutPage() {
     }
   }, [cartSubtotal]);
 
-  // Shipping cost logic: Free promotional
-  const shippingCost = 0;
+  // Shipping cost logic: ₹40 for Kerala, ₹50 outside Kerala
+  const isKerala = String(shippingAddress.state || '').trim().toLowerCase() === 'kerala';
+  const shippingCost = isKerala ? 40 : 50;
   const discountAmount = appliedDiscount ? Number(appliedDiscount.discountAmount || 0) : 0;
   const grandTotal = Math.max(0, cartSubtotal - discountAmount + shippingCost);
 
@@ -684,7 +685,7 @@ export default function CheckoutPage() {
               )}
               <div className="flex justify-between">
                 <span>Shipping</span>
-                <span className="text-[#586c38] font-medium">Free</span>
+                <span className="font-medium text-stone-900">{formatPrice(shippingCost)}</span>
               </div>
               <div className="flex justify-between font-bold text-stone-900 text-sm pt-2 border-t border-stone-200">
                 <span>Total</span>
@@ -901,17 +902,19 @@ export default function CheckoutPage() {
 
                     <div>
                       <label htmlFor="shipping_state" className="block text-sm font-medium text-stone-800 mb-1.5">
-                        State *
+                        State / Region *
                       </label>
                       <select
                         id="shipping_state"
                         name="state"
+                        required
                         value={shippingAddress.state}
                         onChange={handleShippingChange}
                         className={`w-full h-[46px] px-3.5 py-2.5 text-[15px] placeholder:text-[15px] rounded-md border ${
                           errors.shipping_state ? 'border-red-500 bg-red-50/20' : 'border-stone-400'
                         } focus:outline-none focus:ring-1 focus:ring-[#586c38] focus:border-[#586c38] bg-white`}
                       >
+                        <option value="">Select State / Region</option>
                         {INDIAN_STATES.map((st) => (
                           <option key={st} value={st}>
                             {st}
@@ -999,7 +1002,7 @@ export default function CheckoutPage() {
                       Standard Express Delivery (3-5 business days)
                     </label>
                   </div>
-                  <span className="text-[15px] font-semibold text-[#586c38] flex-shrink-0">FREE</span>
+                  <span className="text-[15px] font-semibold text-[#586c38] flex-shrink-0">{formatPrice(shippingCost)}</span>
                 </div>
               </section>
 

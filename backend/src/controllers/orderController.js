@@ -82,14 +82,15 @@ async function adjustMongooseProductStock(productId, variantLabelOrId, deltaQty)
 
 /**
  * Calculate pricing strictly from trusted product catalog
- * Free shipping on orders over ₹499, otherwise standard ₹50 shipping charge
+ * Kerala delivery: ₹40 shipping, Outside Kerala: ₹50 shipping
  */
-function calculateOrderPricing(validatedItems) {
+function calculateOrderPricing(validatedItems, shippingAddress = {}) {
   const subtotal = Math.round(
     validatedItems.reduce((acc, item) => acc + item.price * item.quantity, 0) * 100
   ) / 100;
 
-  const shippingCharge = subtotal >= 499 ? 0 : 50;
+  const state = String(shippingAddress?.state || '').trim().toLowerCase();
+  const shippingCharge = state === 'kerala' ? 40 : 50;
   const discountAmount = 0; // Configurable coupon/promotional discount
   const grandTotal = Math.round((subtotal + shippingCharge - discountAmount) * 100) / 100;
 
@@ -182,7 +183,7 @@ export async function getCheckoutSummary(req, res, next) {
       });
     }
 
-    const pricing = calculateOrderPricing(validatedItems);
+    const pricing = calculateOrderPricing(validatedItems, req.body?.shippingAddress);
 
     return res.status(200).json({
       success: true,
@@ -308,7 +309,7 @@ export async function createOrder(req, res, next) {
       });
     }
 
-    const pricing = calculateOrderPricing(validatedItems);
+    const pricing = calculateOrderPricing(validatedItems, req.body?.shippingAddress);
 
     // Generate unique Order ID
     const uniqueOrderId = `LIL-${Date.now()}-${Math.floor(1000 + Math.random() * 9000)}`;

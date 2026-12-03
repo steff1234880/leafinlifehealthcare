@@ -192,7 +192,8 @@ export async function createPaymentOrder(req, res) {
       const subtotal = Math.round(
         calculatedItems.reduce((acc, it) => acc + it.price * it.quantity, 0) * 100
       ) / 100;
-      const shipping = subtotal >= 499 ? 0 : 50;
+      const state = String(shippingAddress?.state || '').trim().toLowerCase();
+      const shipping = state === 'kerala' ? 40 : 50;
       finalAmount = Math.round((subtotal + shipping) * 100) / 100;
     }
 
@@ -405,7 +406,8 @@ export async function verifyPayment(req, res) {
       const subtotal = Math.round(
         finalItems.reduce((acc, it) => acc + (it.price || 0) * (it.quantity || 1), 0) * 100
       ) / 100;
-      const shippingCharge = subtotal >= 499 ? 0 : 50;
+      const shippingState = String(finalShipping?.state || '').trim().toLowerCase();
+      const shippingCharge = shippingState === 'kerala' ? 40 : 50;
 
       const newOrderPayload = {
         orderId: `LIL-${Date.now()}-${Math.floor(1000 + Math.random() * 9000)}`,
