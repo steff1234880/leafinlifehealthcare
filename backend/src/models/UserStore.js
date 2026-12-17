@@ -8,33 +8,21 @@ class UserStore {
     this.users = new Map(); // email -> user object
     this.resetTokens = new Map(); // email -> { tokenHash, expiresAt }
 
-    // Seed default demo user with bcrypt hashed password: "Password123!"
-    // Generated via bcrypt.hashSync('Password123!', 10)
-    const demoHashedPassword =
-      bcrypt.hashSync('Password123!', 10);
-
-    this.users.set('demo@leafinlifehealthcare.com', {
-      id: 'usr_demo_1',
-      name: 'Leaf In Life Customer',
-      email: 'demo@leafinlifehealthcare.com',
-      phone: '9876543210',
-      password: demoHashedPassword,
-      role: 'customer',
-      isActive: true,
-      createdAt: new Date().toISOString(),
-    });
-
-    // Seed default admin user with bcrypt hashed password: "Password123!"
-    this.users.set('admin@leafinlifehealthcare.com', {
-      id: 'usr_admin_1',
-      name: 'Leaf In Life Administrator',
-      email: 'admin@leafinlifehealthcare.com',
-      phone: '9876543211',
-      password: demoHashedPassword,
-      role: 'admin',
-      isActive: true,
-      createdAt: new Date().toISOString(),
-    });
+    // Demo customer account for local development only (never in production).
+    // There is intentionally NO hardcoded admin account here: the admin is created only by
+    // seedAdminUser() from the ADMIN_EMAIL / ADMIN_PASSWORD environment variables.
+    if (process.env.NODE_ENV !== 'production') {
+      this.users.set('demo@leafinlifehealthcare.com', {
+        id: 'usr_demo_1',
+        name: 'Leaf In Life Customer',
+        email: 'demo@leafinlifehealthcare.com',
+        phone: '9876543210',
+        password: bcrypt.hashSync('Password123!', 10),
+        role: 'customer',
+        isActive: true,
+        createdAt: new Date().toISOString(),
+      });
+    }
   }
 
   seedAdmin({ email, password, name, phone }) {

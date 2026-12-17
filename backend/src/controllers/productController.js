@@ -3,6 +3,7 @@ import { productStore } from '../models/ProductStore.js';
 import mongoose from 'mongoose';
 import fs from 'fs';
 import path from 'path';
+import { UPLOADS_DIR } from '../config/paths.js';
 
 const isDbConnected = () => mongoose.connection.readyState === 1;
 
@@ -375,7 +376,7 @@ export const deleteImage = async (req, res, next) => {
 
     // Security check: prevent directory traversal
     const safeFilename = path.basename(filename);
-    const filePath = path.resolve('uploads/products', safeFilename);
+    const filePath = path.join(UPLOADS_DIR, 'products', safeFilename);
 
     if (fs.existsSync(filePath)) {
       fs.unlinkSync(filePath);

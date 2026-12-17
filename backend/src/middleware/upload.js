@@ -2,9 +2,10 @@ import multer from 'multer';
 import path from 'path';
 import crypto from 'crypto';
 import fs from 'fs';
+import { UPLOADS_DIR } from '../config/paths.js';
 
 // Default upload directory for product images
-const uploadDir = path.resolve('uploads/products');
+const uploadDir = path.join(UPLOADS_DIR, 'products');
 
 if (!fs.existsSync(uploadDir)) {
   fs.mkdirSync(uploadDir, { recursive: true });

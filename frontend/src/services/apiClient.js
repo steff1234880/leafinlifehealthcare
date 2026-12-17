@@ -1,7 +1,9 @@
 import axios from 'axios';
 
-// Base URL configured from environment variable or falls back to backend port 5001 / relative proxy
-const API_URL = import.meta.env.VITE_API_BASE_URL || 'http://127.0.0.1:5001/api';
+// Base URL configured from environment variable, otherwise relative "/api":
+// - production: same-origin API served by the same Node.js/Express app
+// - local dev: forwarded to the backend by the Vite dev server proxy (vite.config.js)
+const API_URL = import.meta.env.VITE_API_BASE_URL || '/api';
 
 const apiClient = axios.create({
   baseURL: API_URL,

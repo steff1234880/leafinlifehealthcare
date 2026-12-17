@@ -21,7 +21,11 @@ export async function connectDB() {
     return true;
   } catch (error) {
     console.warn(`⚠️  MongoDB Connection Warning: ${error.message}`);
-    console.log('ℹ️  Backend will operate with active memory store until MongoDB daemon or Atlas cluster is reachable.');
+    if (process.env.NODE_ENV === 'production') {
+      console.log('ℹ️  Production mode: API data requests return 503 until MongoDB is reachable.');
+    } else {
+      console.log('ℹ️  Backend will operate with active memory store until MongoDB daemon or Atlas cluster is reachable.');
+    }
     return false;
   }
 }

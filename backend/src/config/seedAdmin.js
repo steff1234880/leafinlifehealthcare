@@ -2,16 +2,41 @@ import { User } from '../models/User.js';
 import { userStore } from '../models/UserStore.js';
 import mongoose from 'mongoose';
 
+// Passwords that must never be used for the admin account (old public defaults / placeholders)
+const FORBIDDEN_ADMIN_PASSWORDS = new Set([
+  'password123!',
+  'password123',
+  'password',
+  'admin123',
+  'your_secure_admin_password',
+]);
+const MIN_ADMIN_PASSWORD_LENGTH = 12;
+
 /**
  * Seed initial administrative account into MongoDB or memory store.
- * Uses environment variables ADMIN_EMAIL and ADMIN_PASSWORD if provided,
- * otherwise falls back to the configured system administrator account.
+ * Requires ADMIN_PASSWORD to be set in the environment. There is no built-in default password:
+ * if ADMIN_PASSWORD is missing, too short or a known default, seeding is skipped with a warning.
  */
 export async function seedAdminUser() {
   const adminEmail = (process.env.ADMIN_EMAIL || 'admin@leafinlifehealthcare.com').trim().toLowerCase();
-  const adminPassword = process.env.ADMIN_PASSWORD || 'Password123!';
+  const adminPassword = process.env.ADMIN_PASSWORD || '';
   const adminName = process.env.ADMIN_NAME || 'Leaf In Life Administrator';
   const adminPhone = process.env.ADMIN_PHONE || '9876543211';
+
+  if (!adminPassword) {
+    console.warn('⚠️  ADMIN_PASSWORD is not set - skipping admin account seeding. Set ADMIN_EMAIL and ADMIN_PASSWORD to create the admin user.');
+    return;
+  }
+  if (
+    FORBIDDEN_ADMIN_PASSWORDS.has(adminPassword.trim().toLowerCase()) ||
+    adminPassword.length < MIN_ADMIN_PASSWORD_LENGTH
+  ) {
+    console.warn(
+      `⚠️  ADMIN_PASSWORD is insecure (a known default or shorter than ${MIN_ADMIN_PASSWORD_LENGTH} characters) - ` +
+        'skipping admin account seeding. Choose a strong ADMIN_PASSWORD.'
+    );
+    return;
+  }
 
   try {
     // 1. If MongoDB is connected, ensure admin exists in MongoDB
@@ -41,11 +66,13 @@ export async function seedAdminUser() {
           admin.isActive = true;
           needsSave = true;
         }
-        // If password does not match current configured password, update it
+        // Never reset an existing admin's password automatically: the stored password is kept.
+        // (To change it, update it deliberately through the app or the database.)
         const matches = await admin.matchPassword(adminPassword);
         if (!matches) {
-          admin.password = adminPassword; // pre('save') hook will hash this securely
-          needsSave = true;
+          console.warn(
+            `⚠️  Existing admin ${adminEmail} has a password different from ADMIN_PASSWORD - keeping the stored password (not reset).`
+          );
         }
         if (needsSave) {
           await admin.save();
