@@ -8,15 +8,16 @@ No secret values are stored in this file. Copy real values from `backend/.env` o
 
 | Setting | Value |
 |---|---|
-| Framework preset | Express (or "Other") - **not** Vite / static |
+| Framework preset | Other |
 | Node.js version | 20.x (20.19 or newer) or 22.x |
 | Package manager | npm |
 | Root directory | repository root (`/`) |
-| Build command | `npm run build` |
-| Start command | `npm start` |
-| Entry file (if asked) | `backend/src/server.js` |
-| Output directory (if asked) | `frontend/dist` |
+| Build command | None (the root `postinstall` script runs `npm run build` automatically during `npm install`) |
+| Start command | `npm start` (if asked) |
+| Entry file | `backend/src/server.js` |
+| Output directory | leave empty |
 
+Hostinger's build dropdown does not list the `build` script, so the root `postinstall` script runs it.
 `npm run build` installs backend production dependencies, installs frontend dependencies and builds React into `frontend/dist`.
 `npm start` runs `node src/server.js` inside `backend/`.
 

@@ -7,7 +7,7 @@
     "install:backend": "npm ci --prefix backend --omit=dev",
     "install:frontend": "npm ci --prefix frontend --include=dev",
     "build": "npm run install:backend && npm run install:frontend && npm run build --prefix frontend",
-    "hostinger:build": "npm run build",
+    "postinstall": "npm run build",
     "start": "npm start --prefix backend",
     "dev:backend": "npm run dev --prefix backend",
     "dev:frontend": "npm run dev --prefix frontend"
