@@ -81,6 +81,16 @@ async function adjustMongooseProductStock(productId, variantLabelOrId, deltaQty)
 }
 
 /**
+ * Stock is reduced when a COD order is placed, or when an online payment is
+ * confirmed. An unpaid online order never reduced stock, so cancelling it
+ * must not add stock back.
+ */
+function stockWasDeducted(order) {
+  if (['Completed', 'Refunded'].includes(order?.paymentStatus)) return true;
+  return /cod|cash/i.test(String(order?.paymentMethod || ''));
+}
+
+/**
  * Calculate pricing strictly from trusted product catalog
  * Kerala delivery: ₹40 shipping, Outside Kerala: ₹50 shipping
  */
@@ -524,9 +534,11 @@ export async function cancelOrder(req, res, next) {
       order.cancelledAt = new Date();
       await order.save();
 
-      // Restore stock
-      for (const item of order.items) {
-        await adjustMongooseProductStock(item.productId, item.variant || item.variantId, item.quantity);
+      // Restore stock (only if it was deducted)
+      if (stockWasDeducted(order)) {
+        for (const item of order.items) {
+          await adjustMongooseProductStock(item.productId, item.variant || item.variantId, item.quantity);
+        }
       }
 
       return res.status(200).json({
@@ -539,9 +551,11 @@ export async function cancelOrder(req, res, next) {
     // Memory Store Mode
     const updated = orderStore.updateOrderStatus(order.orderId, 'Cancelled', reason);
 
-    // Restore stock
-    for (const item of order.items) {
-      await productStore.adjustVariantOrProductStock(item.productId, item.variant || item.variantId, item.quantity);
+    // Restore stock (only if it was deducted)
+    if (stockWasDeducted(order)) {
+      for (const item of order.items) {
+        await productStore.adjustVariantOrProductStock(item.productId, item.variant || item.variantId, item.quantity);
+      }
     }
 
     return res.status(200).json({
@@ -622,7 +636,7 @@ export async function updateOrderStatusAdmin(req, res, next) {
         if (reason) order.cancellationReason = reason;
 
         // Restore stock if it was not already cancelled
-        if (previousStatus !== 'Cancelled') {
+        if (previousStatus !== 'Cancelled' && stockWasDeducted(order)) {
           for (const item of order.items) {
             await adjustMongooseProductStock(item.productId, item.variant || item.variantId, item.quantity);
           }
@@ -650,7 +664,7 @@ export async function updateOrderStatusAdmin(req, res, next) {
     const previousStatus = order.orderStatus;
     const updated = orderStore.updateOrderStatus(orderId, status, reason);
 
-    if (status === 'Cancelled' && previousStatus !== 'Cancelled') {
+    if (status === 'Cancelled' && previousStatus !== 'Cancelled' && stockWasDeducted(order)) {
       for (const item of order.items) {
         await productStore.adjustVariantOrProductStock(item.productId, item.variant || item.variantId, item.quantity);
       }

@@ -79,6 +79,42 @@ async function adjustMongooseProductStock(productId, variantLabelOrId, deltaQty)
 }
 
 /**
+ * Mark the MongoDB order linked to a Razorpay order as paid, exactly once.
+ * The conditional update is atomic, so when the browser verification and the
+ * webhook arrive together, stock is reduced and the cart cleared only once.
+ * Returns { order, newlyCompleted }; order is null when no linked order exists.
+ */
+async function completeLinkedOrderInDb(rzpOrderId, paymentId, signature) {
+  const set = {
+    paymentStatus: 'Completed',
+    orderStatus: 'Confirmed',
+    'paymentDetails.razorpayPaymentId': paymentId,
+    'paymentDetails.paidAt': new Date(),
+  };
+  if (signature) set['paymentDetails.razorpaySignature'] = signature;
+
+  const completed = await Order.findOneAndUpdate(
+    { 'paymentDetails.razorpayOrderId': rzpOrderId, paymentStatus: { $ne: 'Completed' } },
+    { $set: set },
+    { returnDocument: 'after' }
+  );
+
+  if (completed) {
+    for (const item of completed.items) {
+      await adjustMongooseProductStock(item.productId, item.variant || item.variantId, -item.quantity);
+    }
+    await Cart.findOneAndUpdate(
+      { userId: completed.userId },
+      { $set: { items: [], totalQuantity: 0, totalAmount: 0 } }
+    );
+    return { order: completed, newlyCompleted: true };
+  }
+
+  const existing = await Order.findOne({ 'paymentDetails.razorpayOrderId': rzpOrderId });
+  return { order: existing, newlyCompleted: false };
+}
+
+/**
  * 1. Create Razorpay Payment Order
  * POST /api/payment/create-order
  * Body: { orderId } OR { items, shippingAddress, billingAddress, customer }
@@ -91,6 +127,8 @@ export async function createPaymentOrder(req, res) {
     let targetOrder = null;
     let finalAmount = 0;
     let calculatedItems = [];
+    let subtotal = 0;
+    let shipping = 0;
 
     // Case A: Create Razorpay session for an existing created Order (e.g. from /api/orders)
     if (orderId) {
@@ -189,11 +227,11 @@ export async function createPaymentOrder(req, res) {
         });
       }
 
-      const subtotal = Math.round(
+      subtotal = Math.round(
         calculatedItems.reduce((acc, it) => acc + it.price * it.quantity, 0) * 100
       ) / 100;
       const state = String(shippingAddress?.state || '').trim().toLowerCase();
-      const shipping = state === 'kerala' ? 40 : 50;
+      shipping = state === 'kerala' ? 40 : 50;
       finalAmount = Math.round((subtotal + shipping) * 100) / 100;
     }
 
@@ -242,6 +280,43 @@ export async function createPaymentOrder(req, res) {
       };
     }
 
+    // Save a Pending order in MongoDB linked to this Razorpay order, so that a
+    // captured payment can still be confirmed by the webhook if the customer's
+    // browser never returns, and survives app restarts. Stock is not reduced
+    // until the payment is confirmed. If this fails, checkout continues and the
+    // order is created on verification as before.
+    if (!targetOrder && isDbConnected()) {
+      try {
+        const addr = shippingAddress || {};
+        const str = (v) => String(v ?? '').trim();
+        targetOrder = await Order.create({
+          orderId: `LIL-${Date.now()}-${Math.floor(1000 + Math.random() * 9000)}`,
+          userId,
+          items: calculatedItems,
+          shippingAddress: {
+            firstName: str(addr.firstName),
+            lastName: str(addr.lastName),
+            email: str(addr.email || customer?.email || req.user?.email).toLowerCase(),
+            phone: str(addr.phone),
+            address: str(addr.address),
+            apartment: str(addr.apartment),
+            city: str(addr.city),
+            state: str(addr.state),
+            pincode: str(addr.pincode),
+            country: str(addr.country) || 'India',
+          },
+          pricing: { subtotal, shippingCharge: shipping, discountAmount: 0, grandTotal: finalAmount },
+          paymentMethod: 'razorpay',
+          paymentStatus: 'Pending',
+          orderStatus: 'Pending',
+          paymentDetails: { razorpayOrderId: rzpOrder.id },
+        });
+      } catch (pendingErr) {
+        console.warn('[Payment] Could not save pending order; it will be created on verification:', pendingErr.message);
+        targetOrder = null;
+      }
+    }
+
     // Save session in orderStore for signature & amount verification
     orderStore.createRazorpayOrderSession(rzpOrder.id, {
       amount: finalAmount,
@@ -256,8 +331,8 @@ export async function createPaymentOrder(req, res) {
       userId,
     });
 
-    // If existing order exists, attach razorpayOrderId
-    if (targetOrder) {
+    // If an existing order was passed in (Case A), attach razorpayOrderId
+    if (targetOrder && orderId) {
       if (isDbConnected()) {
         targetOrder.paymentDetails.razorpayOrderId = rzpOrder.id;
         await targetOrder.save();
@@ -337,14 +412,13 @@ export async function verifyPayment(req, res) {
     const targetOrderId = orderId || session?.orderId;
     let existingOrder = null;
 
-    if (targetOrderId) {
-      if (isDbConnected()) {
-        existingOrder = await Order.findOne({
-          $or: [{ orderId: targetOrderId }, { 'paymentDetails.razorpayOrderId': razorpay_order_id }],
-        });
-      } else {
-        existingOrder = orderStore.getOrder(targetOrderId);
-      }
+    if (isDbConnected()) {
+      // Look up only by the signed Razorpay order id. This finds the Pending order
+      // saved at create-order even after an app restart, and a client-supplied
+      // orderId can never redirect a payment to a different order.
+      existingOrder = await Order.findOne({ 'paymentDetails.razorpayOrderId': razorpay_order_id });
+    } else if (targetOrderId) {
+      existingOrder = orderStore.getOrder(targetOrderId);
     }
 
     let completedOrder = null;
@@ -358,29 +432,24 @@ export async function verifyPayment(req, res) {
         });
       }
 
-      existingOrder.paymentStatus = 'Completed';
-      existingOrder.orderStatus = 'Confirmed';
-      existingOrder.paymentDetails = {
-        razorpayOrderId: razorpay_order_id,
-        razorpayPaymentId: razorpay_payment_id,
-        razorpaySignature: razorpay_signature,
-        paidAt: new Date(),
-      };
-
       if (isDbConnected()) {
-        await existingOrder.save();
-
-        // Reduce stock safely after verified payment
-        for (const item of existingOrder.items) {
-          await adjustMongooseProductStock(item.productId, item.variant || item.variantId, -item.quantity);
-        }
-
-        // Clear cart after successful payment
-        await Cart.findOneAndUpdate(
-          { userId: existingOrder.userId },
-          { $set: { items: [], totalQuantity: 0, totalAmount: 0 } }
+        // Atomic: if the webhook already completed this order, stock is not reduced twice
+        const { order } = await completeLinkedOrderInDb(
+          razorpay_order_id,
+          razorpay_payment_id,
+          razorpay_signature
         );
+        existingOrder = order || existingOrder;
       } else {
+        existingOrder.paymentStatus = 'Completed';
+        existingOrder.orderStatus = 'Confirmed';
+        existingOrder.paymentDetails = {
+          razorpayOrderId: razorpay_order_id,
+          razorpayPaymentId: razorpay_payment_id,
+          razorpaySignature: razorpay_signature,
+          paidAt: new Date(),
+        };
+
         // Memory store update
         for (const item of existingOrder.items) {
           await productStore.adjustVariantOrProductStock(item.productId, item.variant || item.variantId, -item.quantity);
@@ -523,17 +592,13 @@ export async function handleWebhook(req, res) {
       // Update matching order in DB or Store
       if (isDbConnected()) {
         const order = await Order.findOne({ 'paymentDetails.razorpayOrderId': rzpOrderId });
-        if (order && order.paymentStatus !== 'Completed') {
-          order.paymentStatus = 'Completed';
-          order.orderStatus = 'Confirmed';
-          order.paymentDetails.razorpayPaymentId = paymentId;
-          order.paymentDetails.paidAt = new Date();
-          await order.save();
-
-          for (const item of order.items) {
-            await adjustMongooseProductStock(item.productId, item.variant || item.variantId, -item.quantity);
-          }
-          await Cart.findOneAndUpdate({ userId: order.userId }, { $set: { items: [], totalQuantity: 0, totalAmount: 0 } });
+        if (!order) {
+          console.warn(`[Razorpay Webhook] No order linked to Razorpay order ${rzpOrderId}`);
+        } else if (Math.round(Number(order.pricing?.grandTotal || 0) * 100) !== Number(payment.amount)) {
+          console.warn(`[Razorpay Webhook] Amount mismatch for ${order.orderId}; not marking as paid`);
+        } else {
+          // Atomic: safe if the browser verification completes the same order concurrently
+          await completeLinkedOrderInDb(rzpOrderId, paymentId, '');
         }
       } else {
         const allOrders = orderStore.getAllOrders();

@@ -34,7 +34,7 @@ Hostinger's build dropdown does not list the `build` script, so the root `postin
 | `ADMIN_NAME` | optional | `Leaf In Life Administrator` |
 | `RAZORPAY_KEY_ID` | for online payment | from Razorpay dashboard (`rzp_test_...` for testing, `rzp_live_...` for real payments) |
 | `RAZORPAY_KEY_SECRET` | for online payment | from Razorpay dashboard |
-| `RAZORPAY_WEBHOOK_SECRET` | only if a webhook is configured | from Razorpay dashboard |
+| `RAZORPAY_WEBHOOK_SECRET` | yes, with online payment | the secret you set on the webhook in Razorpay (Account & Settings → Webhooks). URL: `https://<your-domain>/api/payment/webhook`, events `payment.captured` and `payment.failed`. Without it, webhook signatures are not protected. |
 | `CLIENT_URL` | optional | `https://your-domain` (CORS allow-list; same-origin requests work without it) |
 
 Do **not** set: `PORT` (Hostinger assigns it), `VITE_API_BASE_URL`, `VITE_BACKEND_URL`,
