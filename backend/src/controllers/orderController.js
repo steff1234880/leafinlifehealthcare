@@ -6,6 +6,7 @@ import { Cart } from '../models/Cart.js';
 import { orderStore } from '../models/OrderStore.js';
 import { productStore } from '../models/ProductStore.js';
 import { cartStore } from '../models/CartStore.js';
+import { notifyOrderConfirmed } from '../services/orderNotifications.js';
 
 const isDbConnected = () => mongoose.connection.readyState === 1;
 
@@ -352,6 +353,9 @@ export async function createOrder(req, res, next) {
     if (isDbConnected()) {
       // Create Mongoose Order
       const newOrder = await Order.create(orderPayload);
+
+      // Alert the owner in the background. Online orders are alerted once paid.
+      if (isCod) notifyOrderConfirmed(newOrder);
 
       // If COD order, reduce stock immediately and clear user cart
       if (isCod) {

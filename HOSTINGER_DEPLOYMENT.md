@@ -40,6 +40,54 @@ Hostinger's build dropdown does not list the `build` script, so the root `postin
 Do **not** set: `PORT` (Hostinger assigns it), `VITE_API_BASE_URL`, `VITE_BACKEND_URL`,
 `NODE_EXTRA_CA_CERTS` (only needed on the local PC because of Avast), `FRONTEND_DIST_DIR`.
 
+## Order alerts to the owner (optional)
+
+Emails and WhatsApp messages for confirmed orders: COD when the order is saved, online when the payment
+is confirmed. Off until `ORDER_NOTIFICATIONS_ENABLED` is `true`. A channel stays off until all its
+required values are set, so email can be used before WhatsApp is ready.
+
+| Name | Value |
+|---|---|
+| `ORDER_NOTIFICATIONS_ENABLED` | `true` or `false` |
+| `OWNER_NOTIFY_EMAIL` | address that receives the alerts |
+| `OWNER_NOTIFY_WHATSAPP` | number that receives the alerts, with country code, e.g. `91XXXXXXXXXX` |
+| `SMTP_HOST` / `SMTP_PORT` | `smtp.gmail.com` / `465` |
+| `SMTP_USER` | Gmail address that sends the alerts |
+| `SMTP_PASS` | **secret**: Google app password |
+| `WHATSAPP_PHONE_NUMBER_ID` | Meta app -> WhatsApp -> API Setup (the sender, not the owner's number) |
+| `WHATSAPP_ACCESS_TOKEN` | **secret**: System User token |
+| `WHATSAPP_TEMPLATE_NAME` / `WHATSAPP_TEMPLATE_LANG` | `new_order_alert` / `en` |
+| `WHATSAPP_API_VERSION` | `v27.0` |
+
+WhatsApp template to submit in Meta (name `new_order_alert`, category Utility, language English).
+The order of the nine variables must not change:
+
+```
+A new order has been placed on the Leaf In Life Healthcare website.
+
+Order ID: {{1}}
+Customer name: {{2}}
+Mobile number: {{3}}
+Products and quantities: {{4}}
+Total amount: {{5}}
+Payment method: {{6}}
+Payment status: {{7}}
+Delivery address: {{8}}
+Order date and time: {{9}}
+
+Please open the admin panel to process this order.
+```
+
+Good to know:
+
+- Each order is sent once per channel (collection `order_notifications`). A clear failure is tried 3 times
+  in total; an unclear result such as a timeout is not resent, to avoid duplicates.
+- Only orders confirmed after a channel is switched on are alerted, never older ones. The switch-on time is
+  kept in `order_notification_activations` and starts again if the channel is turned off and back on.
+- When the app restarts, alerts it missed in the last 24 hours (since switch-on) are sent.
+- Runtime logs show `[Order Alert] <order ID> <channel>: sent` or an error code, never customer details.
+- `sent` means Gmail or Meta accepted the message, not that it was delivered or read.
+
 ## MongoDB Atlas
 
 Network Access already allows `0.0.0.0/0` ("Hostinger"), so the Hostinger server can connect.

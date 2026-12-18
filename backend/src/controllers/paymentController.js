@@ -7,6 +7,7 @@ import { Product } from '../models/Product.js';
 import { Cart } from '../models/Cart.js';
 import { productStore } from '../models/ProductStore.js';
 import { cartStore } from '../models/CartStore.js';
+import { notifyOrderConfirmed } from '../services/orderNotifications.js';
 
 const isDbConnected = () => mongoose.connection.readyState === 1;
 
@@ -100,6 +101,7 @@ async function completeLinkedOrderInDb(rzpOrderId, paymentId, signature) {
   );
 
   if (completed) {
+    notifyOrderConfirmed(completed); // background owner alert; never throws
     for (const item of completed.items) {
       await adjustMongooseProductStock(item.productId, item.variant || item.variantId, -item.quantity);
     }
@@ -502,6 +504,7 @@ export async function verifyPayment(req, res) {
 
       if (isDbConnected()) {
         completedOrder = await Order.create(newOrderPayload);
+        notifyOrderConfirmed(completedOrder); // background owner alert; never throws
 
         // Reduce stock
         for (const item of finalItems) {
