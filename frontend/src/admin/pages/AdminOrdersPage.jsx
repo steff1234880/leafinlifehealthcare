@@ -11,6 +11,8 @@ export default function AdminOrdersPage() {
   const [selectedOrder, setSelectedOrder] = useState(null);
   const [cancelModalOpen, setCancelModalOpen] = useState(false);
   const [cancelReason, setCancelReason] = useState('Customer requested cancellation');
+  const [isCancelling, setIsCancelling] = useState(false);
+  const [cancelError, setCancelError] = useState('');
 
   const filteredOrders = orders.filter((o) => {
     const matchesStatus = filterStatus === 'all' || (o.orderStatus || 'Processing') === filterStatus;
@@ -36,15 +38,30 @@ export default function AdminOrdersPage() {
     }
   };
 
-  const handleConfirmCancel = () => {
-    if (selectedOrder) {
-      cancelOrder(selectedOrder.orderId, cancelReason);
+  const canCancel = (order) => !['Shipped', 'Delivered', 'Cancelled'].includes(order.orderStatus);
+
+  const openCancelDialog = (order) => {
+    setSelectedOrder(order);
+    setCancelError('');
+    setCancelModalOpen(true);
+  };
+
+  const handleConfirmCancel = async () => {
+    if (!selectedOrder || isCancelling) return;
+    setIsCancelling(true);
+    setCancelError('');
+    try {
+      await cancelOrder(selectedOrder.orderId, cancelReason);
       setSelectedOrder((prev) => ({
         ...prev,
         orderStatus: 'Cancelled',
         cancellationReason: cancelReason,
       }));
       setCancelModalOpen(false);
+    } catch (err) {
+      setCancelError(err.response?.data?.message || 'Could not cancel the order. Please try again.');
+    } finally {
+      setIsCancelling(false);
     }
   };
 
@@ -181,6 +198,15 @@ export default function AdminOrdersPage() {
                         >
                           View Details
                         </button>
+                        {canCancel(ord) && (
+                          <button
+                            type="button"
+                            onClick={() => openCancelDialog(ord)}
+                            className="block ml-auto mt-1.5 h-7 px-3 text-xs font-medium text-red-600 bg-red-50 hover:bg-red-100 rounded-md border border-red-200 transition cursor-pointer"
+                          >
+                            Cancel Order
+                          </button>
+                        )}
                       </td>
                     </tr>
                   );
@@ -239,10 +265,10 @@ export default function AdminOrdersPage() {
                 </select>
               </div>
 
-              {selectedOrder.orderStatus !== 'Cancelled' && (
+              {canCancel(selectedOrder) && (
                 <button
                   type="button"
-                  onClick={() => setCancelModalOpen(true)}
+                  onClick={() => openCancelDialog(selectedOrder)}
                   className="h-8 px-3 bg-red-50 text-red-600 hover:bg-red-100 border border-red-200 rounded-md font-semibold text-xs cursor-pointer"
                 >
                   Cancel Order
@@ -402,7 +428,7 @@ export default function AdminOrdersPage() {
 
       {/* Cancellation Confirmation Dialog */}
       {cancelModalOpen && (
-        <div className="fixed inset-0 z-60 flex items-center justify-center p-4">
+        <div className="fixed inset-0 z-[60] flex items-center justify-center p-4">
           <div
             className="fixed inset-0 bg-black/55"
             onClick={() => setCancelModalOpen(false)}
@@ -421,6 +447,7 @@ export default function AdminOrdersPage() {
                 className="w-full p-2.5 border border-stone-300 rounded-lg text-xs focus:outline-none focus:border-[#586c38]"
               />
             </div>
+            {cancelError && <p className="text-red-600 font-medium m-0 mb-3 text-xs">{cancelError}</p>}
             <div className="flex items-center justify-end gap-2">
               <button
                 type="button"
@@ -432,9 +459,10 @@ export default function AdminOrdersPage() {
               <button
                 type="button"
                 onClick={handleConfirmCancel}
+                disabled={isCancelling}
                 className="h-8 px-3.5 bg-red-600 hover:bg-red-700 text-white rounded-lg font-semibold text-xs border-0 cursor-pointer"
               >
-                Confirm Cancellation
+                {isCancelling ? 'Cancelling...' : 'Confirm Cancellation'}
               </button>
             </div>
           </div>

@@ -355,11 +355,12 @@ export function AdminProvider({ children }) {
   // Order cancellation
   const cancelOrder = async (orderId, reason = 'Cancelled by administrator') => {
     try {
-      const { data } = await apiClient.patch(`/orders/${orderId}/cancel`, { reason });
+      // Admin route, so the admin login is used even if a customer is also signed in
+      const updated = await adminService.updateOrderStatus(orderId, 'Cancelled', reason);
       setOrders((prev) =>
         prev.map((o) => (o.orderId === orderId ? { ...o, orderStatus: 'Cancelled', cancellationReason: reason } : o))
       );
-      return data.order || data;
+      return updated;
     } catch (err) {
       console.error('Failed to cancel order:', err);
       throw err;
