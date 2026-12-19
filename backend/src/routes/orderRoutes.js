@@ -8,16 +8,18 @@ import {
   getAllOrdersAdmin,
   updateOrderStatusAdmin,
 } from '../controllers/orderController.js';
-import { requireAuth, requireAdmin } from '../middleware/auth.js';
+import { optionalAuth, requireAuth, requireAdmin } from '../middleware/auth.js';
 
 const router = express.Router();
 
-// All order routes require authenticated user
+// Placing an order: guests can check out too (Cash on Delivery only, see createOrder)
+router.post('/', optionalAuth, createOrder);
+
+// All other order routes require authenticated user
 router.use(requireAuth);
 
 // Checkout & User Order Routes
 router.post('/checkout-summary', getCheckoutSummary);
-router.post('/', createOrder);
 router.get('/', getUserOrders);
 router.get('/:orderId', getOrderById);
 router.patch('/:orderId/cancel', cancelOrder);

@@ -215,8 +215,17 @@ export async function getCheckoutSummary(req, res, next) {
  */
 export async function createOrder(req, res, next) {
   try {
-    const userId = req.user.id;
     const { shippingAddress, paymentMethod = 'online', customItems } = req.body;
+
+    // Guests can only place Cash on Delivery orders here; their online payments
+    // go through /api/payment, which creates the order once it is paid
+    if (!req.user && String(paymentMethod).toLowerCase() !== 'cod') {
+      return res.status(401).json({
+        success: false,
+        message: 'Please log in to place this order.',
+      });
+    }
+    const userId = req.user?.id || 'guest';
 
     // Validate shipping address
     if (!shippingAddress) {
@@ -240,6 +249,8 @@ export async function createOrder(req, res, next) {
     let cartItems = [];
     if (customItems && Array.isArray(customItems) && customItems.length > 0) {
       cartItems = customItems;
+    } else if (!req.user) {
+      cartItems = []; // guests have no saved cart
     } else if (isDbConnected()) {
       const cart = await Cart.findOne({ userId });
       if (cart && cart.items) cartItems = cart.items;
@@ -335,7 +346,7 @@ export async function createOrder(req, res, next) {
       shippingAddress: {
         firstName: shippingAddress.firstName.trim(),
         lastName: (shippingAddress.lastName || '').trim(),
-        email: (shippingAddress.email || req.user.email || '').trim().toLowerCase(),
+        email: (shippingAddress.email || req.user?.email || '').trim().toLowerCase(),
         phone: shippingAddress.phone.trim(),
         address: shippingAddress.address.trim(),
         apartment: (shippingAddress.apartment || '').trim(),

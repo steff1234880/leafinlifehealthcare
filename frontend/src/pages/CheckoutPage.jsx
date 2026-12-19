@@ -428,7 +428,9 @@ export default function CheckoutPage() {
           setIsSubmitting(false);
         }
       } catch (err) {
-        setPaymentErrorBanner(err.message || 'Error communicating with backend order service.');
+        setPaymentErrorBanner(
+          err.response?.data?.message || err.message || 'Error communicating with backend order service.'
+        );
         setIsSubmitting(false);
       }
       return;

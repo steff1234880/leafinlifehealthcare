@@ -4,6 +4,7 @@ import AccountSidebar from '../components/account/AccountSidebar';
 import { orderService } from '../services/api';
 import { useAuth } from '../context/AuthContext';
 import { getProductImageUrl } from '../utils/imageUtils';
+import { getPaymentStatusLabel } from '../utils/orderStatus';
 
 const ORDER_STEPS = [
   { key: 'Pending', label: 'Order Placed', desc: 'Order received & confirmed' },
@@ -169,7 +170,7 @@ export default function OrderDetailsPage() {
     (rawSubtotal + Number(rawShipping) - Number(rawDiscount));
 
   const discountCode = order.pricing?.discountCode || order.discountCode;
-  const paymentStatus = order.paymentStatus || order.paymentDetails?.status || (order.paymentMethod === 'cod' ? 'PENDING' : 'PAID');
+  const paymentStatus = getPaymentStatusLabel(order);
   const isCancelled = (order.orderStatus || order.status) === 'Cancelled';
 
   return (

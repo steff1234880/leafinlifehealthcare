@@ -1,6 +1,7 @@
 import React, { useState } from 'react';
 import { useAdmin } from '../AdminContext';
 import { getProductImageUrl } from '../../utils/imageUtils';
+import { getPaymentStatusLabel } from '../../utils/orderStatus';
 
 export default function AdminOrdersPage() {
   const { orders, products, updateOrderStatus, cancelOrder } = useAdmin();
@@ -144,7 +145,7 @@ export default function AdminOrdersPage() {
                             : 'COD'}
                         </span>
                         <span className="text-[11px] text-[#586c38] font-semibold uppercase">
-                          {ord.paymentStatus || ord.paymentDetails?.status || 'PAID'}
+                          {getPaymentStatusLabel(ord)}
                         </span>
                       </td>
                       <td className="py-3 px-4 font-semibold text-stone-900 whitespace-nowrap">
@@ -277,7 +278,7 @@ export default function AdminOrdersPage() {
                 <p className="text-stone-600 m-0">
                   <span className="font-semibold text-stone-700">Status:</span>{' '}
                   <span className="text-[#586c38] font-semibold">
-                    {selectedOrder.paymentStatus || selectedOrder.paymentDetails?.status || 'PAID'}
+                    {getPaymentStatusLabel(selectedOrder)}
                   </span>
                 </p>
                 {(selectedOrder.paymentDetails?.razorpayPaymentId || selectedOrder.paymentDetails?.razorpay_payment_id) && (

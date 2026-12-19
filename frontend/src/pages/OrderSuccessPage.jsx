@@ -1,6 +1,7 @@
 import React, { useEffect } from 'react';
 import { useLocation, Link, useNavigate } from 'react-router-dom';
 import { getProductImageUrl } from '../utils/imageUtils';
+import { getPaymentStatusLabel } from '../utils/orderStatus';
 
 export default function OrderSuccessPage() {
   const location = useLocation();
@@ -95,7 +96,7 @@ export default function OrderSuccessPage() {
     (rawSubtotal + Number(rawShipping) - Number(rawDiscount));
 
   const discountCode = order.pricing?.discountCode || order.discountCode;
-  const paymentStatus = order.paymentStatus || order.paymentDetails?.status || (order.paymentMethod === 'cod' ? 'PENDING' : 'PAID');
+  const paymentStatus = getPaymentStatusLabel(order);
   const orderStatus = order.orderStatus || order.status || 'Confirmed';
 
   return (
@@ -403,7 +404,7 @@ export default function OrderSuccessPage() {
               )}
             </div>
             <div className="flex justify-between font-bold text-stone-900 text-base pt-3 border-t border-stone-200">
-              <span>Total Paid</span>
+              <span>{paymentStatus === 'Paid' ? 'Total Paid' : 'Total'}</span>
               <span className="text-lg text-[#2f3e10]">{formatPrice(rawGrandTotal)}</span>
             </div>
           </div>

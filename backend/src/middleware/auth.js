@@ -28,6 +28,22 @@ export function requireAuth(req, res, next) {
 }
 
 /**
+ * Middleware for routes that guests may use too. A valid token identifies the
+ * customer; without one, or with an expired one, the request continues as a guest.
+ */
+export function optionalAuth(req, res, next) {
+  const authHeader = req.headers.authorization;
+  if (authHeader?.startsWith('Bearer ')) {
+    try {
+      req.user = verifyToken(authHeader.split(' ')[1]);
+    } catch {
+      // Invalid or expired token: continue as a guest
+    }
+  }
+  next();
+}
+
+/**
  * Middleware to restrict access to Admins only
  */
 export function requireAdmin(req, res, next) {
