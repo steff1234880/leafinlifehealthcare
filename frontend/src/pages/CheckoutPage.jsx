@@ -116,6 +116,9 @@ export default function CheckoutPage() {
   const [errors, setErrors] = useState({});
   const [isSubmitting, setIsSubmitting] = useState(false);
   const [paymentErrorBanner, setPaymentErrorBanner] = useState('');
+  // Razorpay reported a payment that our server has not confirmed yet. While this is
+  // set, the pay button checks that payment again instead of charging a second time.
+  const [unconfirmedPayment, setUnconfirmedPayment] = useState(null);
 
   // Scroll to top upon mount
   useEffect(() => {
@@ -312,6 +315,40 @@ export default function CheckoutPage() {
     });
   };
 
+  // Step D: Verification on Backend API; nothing is confirmed by the browser itself
+  const confirmPayment = async (verificationPayload) => {
+    try {
+      const verifyResult = await paymentService.verifyPayment(verificationPayload);
+
+      if (verifyResult.success && verifyResult.order) {
+        // Step E: CLEAR CART ONLY AFTER SUCCESSFUL VERIFICATION & ORDER CREATION
+        clearCart();
+
+        try {
+          const existingOrders = JSON.parse(localStorage.getItem('leafinlife_orders') || '[]');
+          existingOrders.unshift(verifyResult.order);
+          localStorage.setItem('leafinlife_orders', JSON.stringify(existingOrders));
+          localStorage.removeItem('coupon');
+        } catch {
+          // ignore
+        }
+
+        // Step F: REDIRECT TO ORDER SUCCESS PAGE
+        navigate('/order-success', { state: { order: verifyResult.order } });
+      } else {
+        setUnconfirmedPayment(verificationPayload);
+        setIsSubmitting(false);
+        setPaymentErrorBanner(verifyResult.message || 'Payment verification failed on the server.');
+      }
+    } catch (verifyErr) {
+      setUnconfirmedPayment(verificationPayload);
+      setIsSubmitting(false);
+      setPaymentErrorBanner(
+        verifyErr.response?.data?.message || 'Payment was charged but verification failed. Please contact our support team.'
+      );
+    }
+  };
+
   // Place Order / Launch Payment Gateway
   const handlePlaceOrder = async (e) => {
     e.preventDefault();
@@ -398,6 +435,12 @@ export default function CheckoutPage() {
     }
 
     // 2. ONLINE PAYMENT GATEWAY FLOW (Razorpay)
+    if (unconfirmedPayment) {
+      // Already paid on Razorpay's side: check again, never open a second payment
+      await confirmPayment(unconfirmedPayment);
+      return;
+    }
+
     try {
       // Step A: Load SDK
       const isLoaded = await loadRazorpayScript();
@@ -466,43 +509,13 @@ export default function CheckoutPage() {
             });
           },
         },
-        handler: async function (paymentResponse) {
-          // Step D: Cryptographic Verification on Backend API
-          try {
-            const verificationPayload = {
-              razorpay_order_id: paymentResponse.razorpay_order_id,
-              razorpay_payment_id: paymentResponse.razorpay_payment_id,
-              razorpay_signature: paymentResponse.razorpay_signature,
-              orderDetails: orderMetadata,
-            };
-
-            const verifyResult = await paymentService.verifyPayment(verificationPayload);
-
-            if (verifyResult.success && verifyResult.order) {
-              // Step E: CLEAR CART ONLY AFTER SUCCESSFUL VERIFICATION & ORDER CREATION
-              clearCart();
-
-              try {
-                const existingOrders = JSON.parse(localStorage.getItem('leafinlife_orders') || '[]');
-                existingOrders.unshift(verifyResult.order);
-                localStorage.setItem('leafinlife_orders', JSON.stringify(existingOrders));
-                localStorage.removeItem('coupon');
-              } catch {
-                // ignore
-              }
-
-              // Step F: REDIRECT TO ORDER SUCCESS PAGE
-              navigate('/order-success', { state: { order: verifyResult.order } });
-            } else {
-              setIsSubmitting(false);
-              setPaymentErrorBanner(verifyResult.message || 'Payment verification failed on the server.');
-            }
-          } catch (verifyErr) {
-            setIsSubmitting(false);
-            setPaymentErrorBanner(
-              verifyErr.message || 'Payment was charged but verification failed. Please contact our support team.'
-            );
-          }
+        handler: function (paymentResponse) {
+          return confirmPayment({
+            razorpay_order_id: paymentResponse.razorpay_order_id,
+            razorpay_payment_id: paymentResponse.razorpay_payment_id,
+            razorpay_signature: paymentResponse.razorpay_signature,
+            orderDetails: orderMetadata,
+          });
         },
       };
 
@@ -522,7 +535,9 @@ export default function CheckoutPage() {
     } catch (err) {
       console.error('Payment initialization error:', err);
       setIsSubmitting(false);
-      setPaymentErrorBanner(err.message || 'Unable to connect to payment gateway. Please try again.');
+      setPaymentErrorBanner(
+        err.response?.data?.message || err.message || 'Unable to connect to payment gateway. Please try again.'
+      );
     }
   };
 
@@ -710,7 +725,11 @@ export default function CheckoutPage() {
                   </svg>
                   <div className="flex-1">
                     <p className="font-semibold">{paymentErrorBanner}</p>
-                    <p className="mt-1 text-red-600">Please verify your details or choose another payment method.</p>
+                    <p className="mt-1 text-red-600">
+                      {unconfirmedPayment
+                        ? `Press the button below to check your payment again without being charged, or contact us with payment ID ${unconfirmedPayment.razorpay_payment_id}.`
+                        : 'Please verify your details or choose another payment method.'}
+                    </p>
                   </div>
                   <button
                     type="button"

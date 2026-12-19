@@ -8,6 +8,7 @@ import { UPLOADS_DIR } from './config/paths.js';
 import { connectDB, getDbConnectionStatus } from './config/db.js';
 import { seedAdminUser } from './config/seedAdmin.js';
 import { resumeMissedOrderNotifications } from './services/orderNotifications.js';
+import { startPaymentReconciliation } from './controllers/paymentController.js';
 import paymentRoutes from './routes/paymentRoutes.js';
 import authRoutes from './routes/authRoutes.js';
 import productRoutes from './routes/productRoutes.js';
@@ -53,7 +54,10 @@ async function connectWithRetry() {
   const connected = await connectDB();
   if (connected || !IS_PRODUCTION) {
     seedAdminUser();
-    if (connected) resumeMissedOrderNotifications();
+    if (connected) {
+      resumeMissedOrderNotifications();
+      startPaymentReconciliation();
+    }
     return;
   }
   if (HAS_DB_URI) {

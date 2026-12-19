@@ -163,6 +163,146 @@ async function completeLinkedOrderInDb(rzpOrderId, paymentId, signature) {
 }
 
 /**
+ * Ask Razorpay itself, with the server's own API login, whether this checkout was
+ * paid, and record it exactly once if so. Nothing sent by a browser is trusted:
+ * Razorpay must report a captured, unrefunded INR payment for the same Razorpay
+ * order and the exact amount calculated by the server.
+ * Returns { order, state }: 'paid', 'processing' (authorized, not captured yet),
+ * 'unpaid' or 'unknown' (no such checkout here).
+ */
+async function confirmWithRazorpay(rzpOrderId, { signature = '', waitForCapture = false } = {}) {
+  const existing = await Order.findOne({ 'paymentDetails.razorpayOrderId': rzpOrderId });
+  if (existing?.paymentStatus === 'Completed') return { order: existing, state: 'paid' };
+
+  const expected =
+    existing || (await CheckoutAttempt.findOne({ razorpayOrderId: rzpOrderId }).lean())?.order;
+  if (!expected) return { order: null, state: 'unknown' };
+
+  const amount = Math.round(Number(expected.pricing?.grandTotal || 0) * 100);
+  // Capture can follow the customer's payment by a moment, so look again briefly
+  for (let triesLeft = waitForCapture ? 2 : 0; ; triesLeft -= 1) {
+    let payments;
+    try {
+      payments = (await razorpayInstance.orders.fetchPayments(rzpOrderId)).items || [];
+    } catch (err) {
+      throw Object.assign(new Error(describeRazorpayError(err)), { razorpayUnavailable: true });
+    }
+    const matching = payments.filter(
+      (p) => p.order_id === rzpOrderId && Number(p.amount) === amount && p.currency === 'INR'
+    );
+
+    const captured = matching.find((p) => p.status === 'captured' && !Number(p.amount_refunded));
+    if (captured) {
+      const { order } = await completeLinkedOrderInDb(rzpOrderId, captured.id, signature);
+      return { order, state: 'paid' };
+    }
+    if (!matching.some((p) => p.status === 'authorized')) return { order: null, state: 'unpaid' };
+    if (triesLeft <= 0) return { order: null, state: 'processing' };
+    await new Promise((resolve) => setTimeout(resolve, 1500));
+  }
+}
+
+/**
+ * Answer the checkout page after a payment. A valid signature alone is not enough:
+ * Razorpay must also report the money as captured. A browser message with an invalid
+ * signature is never accepted as proof; only Razorpay's own record can confirm it.
+ */
+async function verifyWithRazorpay(req, res, signatureValid) {
+  const rzpOrderId = String(req.body.razorpay_order_id);
+  const paymentId = String(req.body.razorpay_payment_id);
+  const reply = (status, message) => res.status(status).json({ success: false, message });
+
+  if (!signatureValid) {
+    console.error(
+      `[Payment] Signature mismatch for ${rzpOrderId.slice(0, 40)}; checking Razorpay's record. If this repeats, check RAZORPAY_KEY_SECRET.`
+    );
+  }
+
+  let result;
+  try {
+    result = await confirmWithRazorpay(rzpOrderId, {
+      signature: signatureValid ? String(req.body.razorpay_signature) : '',
+      waitForCapture: true,
+    });
+  } catch (err) {
+    console.error(`[Payment] Could not confirm ${rzpOrderId.slice(0, 40)}:`, err.message);
+    return reply(
+      err.razorpayUnavailable ? 503 : 500,
+      'We could not confirm your payment yet. If money was debited, please do not pay again.'
+    );
+  }
+
+  const { order, state } = result;
+  if (state === 'paid' && order && (signatureValid || order.paymentDetails?.razorpayPaymentId === paymentId)) {
+    return res.status(200).json({
+      success: true,
+      message: 'Payment verified successfully and order confirmed.',
+      order,
+    });
+  }
+  if (state === 'processing') {
+    return reply(409, 'Your payment was received and is still being confirmed. Please do not pay again.');
+  }
+  if (!signatureValid) {
+    return reply(400, 'Payment verification failed: Invalid cryptographic signature! Transaction cannot be trusted.');
+  }
+  if (state === 'unknown') {
+    console.error(`[Payment] Signed payment ${paymentId} has no saved checkout (${rzpOrderId})`);
+    return reply(404, `We could not find your checkout. Please contact support with payment ID ${paymentId}.`);
+  }
+  return reply(409, 'Razorpay has not confirmed this payment. If money was debited, please do not pay again.');
+}
+
+const RECONCILE_EVERY_MS = 2 * 60 * 1000;
+const RECENT_MS = 60 * 60 * 1000;
+const MAX_AGE_MS = 3 * 24 * 60 * 60 * 1000;
+let reconciling = false;
+
+/**
+ * Find paid checkouts that neither the browser nor the webhook reported.
+ * Only looks at checkout attempts; it never touches orders that already exist.
+ */
+async function reconcileAttempts(maxAgeMs) {
+  if (reconciling || !isDbConnected()) return;
+  reconciling = true;
+  try {
+    const now = Date.now();
+    const attempts = await CheckoutAttempt.find({
+      autoReconcile: true,
+      status: { $ne: 'paid' },
+      createdAt: { $gte: new Date(now - maxAgeMs), $lte: new Date(now - 60 * 1000) },
+    })
+      .sort({ createdAt: -1 })
+      .limit(100)
+      .select('razorpayOrderId')
+      .lean();
+
+    for (const { razorpayOrderId } of attempts) {
+      const { order, state } = await confirmWithRazorpay(razorpayOrderId);
+      if (state === 'paid') {
+        await markAttempt(razorpayOrderId, 'paid');
+        console.log(`[Payment] Recovered paid checkout ${razorpayOrderId} as order ${order?.orderId}`);
+      }
+    }
+  } catch (err) {
+    console.error('[Payment] Could not check open checkouts with Razorpay:', err.message);
+  } finally {
+    reconciling = false;
+  }
+}
+
+function describeRazorpayError(err) {
+  return [err?.statusCode, err?.error?.description || err?.message].filter(Boolean).join(' ') || 'unknown error';
+}
+
+/** Start the background check: once for the last days, then regularly for recent checkouts. */
+export function startPaymentReconciliation() {
+  if (!RAZORPAY_CONFIG.keyId || !RAZORPAY_CONFIG.keySecret) return;
+  reconcileAttempts(MAX_AGE_MS);
+  setInterval(() => reconcileAttempts(RECENT_MS), RECONCILE_EVERY_MS).unref();
+}
+
+/**
  * 1. Create Razorpay Payment Order
  * POST /api/payment/create-order
  * Body: { orderId } OR { items, shippingAddress, billingAddress, customer }
@@ -369,7 +509,11 @@ export async function createPaymentOrder(req, res) {
     // If it cannot be saved, stop here, before the customer can pay.
     if (attemptOrder) {
       try {
-        await CheckoutAttempt.create({ razorpayOrderId: rzpOrder.id, order: attemptOrder });
+        await CheckoutAttempt.create({
+          razorpayOrderId: rzpOrder.id,
+          order: attemptOrder,
+          autoReconcile: true,
+        });
       } catch (attemptErr) {
         console.error('[Payment] Could not save checkout attempt:', attemptErr.message);
         return res.status(503).json({
@@ -443,8 +587,9 @@ export async function verifyPayment(req, res) {
       });
     }
 
-    // A. Prevent Duplicate Payments / Replay Attacks
-    if (orderStore.isPaymentProcessed(razorpay_payment_id)) {
+    // A. Prevent Duplicate Payments / Replay Attacks (with MongoDB a repeated check
+    // is safe: it returns the existing order and changes nothing)
+    if (!isDbConnected() && orderStore.isPaymentProcessed(razorpay_payment_id)) {
       return res.status(409).json({
         success: false,
         message: 'Duplicate payment detected. This transaction has already been verified and processed.',
@@ -457,56 +602,29 @@ export async function verifyPayment(req, res) {
       .update(`${razorpay_order_id}|${razorpay_payment_id}`)
       .digest('hex');
 
-    if (expectedSignature !== razorpay_signature) {
+    const signatureValid = expectedSignature === razorpay_signature;
+    if (isDbConnected()) return await verifyWithRazorpay(req, res, signatureValid);
+
+    // Everything below is the in-memory fallback for local development without MongoDB
+    if (!signatureValid) {
       return res.status(400).json({
         success: false,
         message: 'Payment verification failed: Invalid cryptographic signature! Transaction cannot be trusted.',
       });
     }
 
-    // C. Mark payment as processed to permanently prevent replay. With MongoDB this is
-    // done after the order is saved, so a database error can be retried.
-    if (!isDbConnected()) orderStore.markPaymentProcessed(razorpay_payment_id);
+    // C. Mark payment as processed to permanently prevent replay
+    orderStore.markPaymentProcessed(razorpay_payment_id);
 
     // D. Fetch Razorpay Session
     const session = orderStore.getRazorpayOrderSession(razorpay_order_id);
 
     // Check if matching Order already exists
     const targetOrderId = orderId || session?.orderId;
-    let existingOrder = null;
-
-    if (isDbConnected()) {
-      // Look up only by the signed Razorpay order id, so a client-supplied orderId
-      // can never redirect a payment to a different order.
-      existingOrder = await Order.findOne({ 'paymentDetails.razorpayOrderId': razorpay_order_id });
-    } else if (targetOrderId) {
-      existingOrder = orderStore.getOrder(targetOrderId);
-    }
-
+    const existingOrder = targetOrderId ? orderStore.getOrder(targetOrderId) : null;
     let completedOrder = null;
 
-    if (!existingOrder && isDbConnected()) {
-      // Normal online checkout: create the order from the saved attempt
-      const { order } = await completeLinkedOrderInDb(
-        razorpay_order_id,
-        razorpay_payment_id,
-        razorpay_signature
-      );
-      completedOrder = order;
-
-      // Never build an order from data sent by the browser
-      if (!completedOrder && !session) {
-        console.error(`[Payment] Verified payment ${razorpay_payment_id} has no saved checkout (${razorpay_order_id})`);
-        return res.status(404).json({
-          success: false,
-          message: `Payment received, but we could not find your checkout. Please contact support with payment ID ${razorpay_payment_id}.`,
-        });
-      }
-    }
-
-    if (completedOrder) {
-      // Already handled above
-    } else if (existingOrder) {
+    if (existingOrder) {
       // Validate currency and amount against original order
       if (session && Math.abs(session.amount - existingOrder.pricing.grandTotal) > 0.01) {
         return res.status(400).json({
@@ -515,30 +633,20 @@ export async function verifyPayment(req, res) {
         });
       }
 
-      if (isDbConnected()) {
-        // Atomic: if the webhook already completed this order, stock is not reduced twice
-        const { order } = await completeLinkedOrderInDb(
-          razorpay_order_id,
-          razorpay_payment_id,
-          razorpay_signature
-        );
-        existingOrder = order || existingOrder;
-      } else {
-        existingOrder.paymentStatus = 'Completed';
-        existingOrder.orderStatus = 'Confirmed';
-        existingOrder.paymentDetails = {
-          razorpayOrderId: razorpay_order_id,
-          razorpayPaymentId: razorpay_payment_id,
-          razorpaySignature: razorpay_signature,
-          paidAt: new Date(),
-        };
+      existingOrder.paymentStatus = 'Completed';
+      existingOrder.orderStatus = 'Confirmed';
+      existingOrder.paymentDetails = {
+        razorpayOrderId: razorpay_order_id,
+        razorpayPaymentId: razorpay_payment_id,
+        razorpaySignature: razorpay_signature,
+        paidAt: new Date(),
+      };
 
-        // Memory store update
-        for (const item of existingOrder.items) {
-          await productStore.adjustVariantOrProductStock(item.productId, item.variant || item.variantId, -item.quantity);
-        }
-        cartStore.clearCart(existingOrder.userId);
+      // Memory store update
+      for (const item of existingOrder.items) {
+        await productStore.adjustVariantOrProductStock(item.productId, item.variant || item.variantId, -item.quantity);
       }
+      cartStore.clearCart(existingOrder.userId);
 
       completedOrder = existingOrder;
     } else {
@@ -583,31 +691,13 @@ export async function verifyPayment(req, res) {
         orderStatus: 'Confirmed',
       };
 
-      if (isDbConnected()) {
-        completedOrder = await Order.create(newOrderPayload);
-        notifyOrderConfirmed(completedOrder); // background owner alert; never throws
+      completedOrder = orderStore.createOrder(newOrderPayload);
 
-        // Reduce stock
-        for (const item of finalItems) {
-          await adjustMongooseProductStock(item.productId, item.variant || item.variantId, -item.quantity);
-        }
-
-        // Clear cart
-        await Cart.findOneAndUpdate(
-          { userId: newOrderPayload.userId },
-          { $set: { items: [], totalQuantity: 0, totalAmount: 0 } }
-        );
-      } else {
-        completedOrder = orderStore.createOrder(newOrderPayload);
-
-        for (const item of finalItems) {
-          await productStore.adjustVariantOrProductStock(item.productId, item.variant || item.variantId, -item.quantity);
-        }
-        cartStore.clearCart(newOrderPayload.userId);
+      for (const item of finalItems) {
+        await productStore.adjustVariantOrProductStock(item.productId, item.variant || item.variantId, -item.quantity);
       }
+      cartStore.clearCart(newOrderPayload.userId);
     }
-
-    if (isDbConnected()) orderStore.markPaymentProcessed(razorpay_payment_id);
 
     return res.status(200).json({
       success: true,

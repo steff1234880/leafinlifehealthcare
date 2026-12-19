@@ -3,9 +3,10 @@ import Razorpay from 'razorpay';
 
 dotenv.config();
 
-const key_id = process.env.RAZORPAY_KEY_ID || '';
-const key_secret = process.env.RAZORPAY_KEY_SECRET || '';
-const webhook_secret = process.env.RAZORPAY_WEBHOOK_SECRET || '';
+// A stray space or line break pasted with a key would change every signature
+const key_id = (process.env.RAZORPAY_KEY_ID || '').trim();
+const key_secret = (process.env.RAZORPAY_KEY_SECRET || '').trim();
+const webhook_secret = (process.env.RAZORPAY_WEBHOOK_SECRET || '').trim();
 
 export const razorpayInstance = key_id && key_secret
   ? new Razorpay({ key_id, key_secret })

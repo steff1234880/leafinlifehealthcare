@@ -18,6 +18,9 @@ const checkoutAttemptSchema = new mongoose.Schema(
       enum: ['created', 'failed', 'cancelled', 'paid'],
       default: 'created',
     },
+    // Set on new checkouts: the background check may look them up at Razorpay.
+    // Checkouts saved before this existed are left for manual review.
+    autoReconcile: { type: Boolean },
     // Order data calculated and validated by the server
     order: { type: mongoose.Schema.Types.Mixed, required: true },
   },
