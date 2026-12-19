@@ -167,6 +167,13 @@ async function completeLinkedOrderInDb(rzpOrderId, paymentId, signature) {
  * paid, and record it exactly once if so. Nothing sent by a browser is trusted:
  * Razorpay must report a captured, unrefunded INR payment for the same Razorpay
  * order and the exact amount calculated by the server.
+ *
+ * Razorpay can leave a successful payment "authorized": approved by the bank but not
+ * collected, and refunded automatically if nobody captures it. Such a payment is
+ * captured here, once, and the order is still created only after Razorpay reports it
+ * as captured. Checkouts saved before this existed are never captured. Without the
+ * browser's confirmation, neither are cancelled or failed ones, because that customer
+ * may have paid again in a new checkout.
  * Returns { order, state }: 'paid', 'processing' (authorized, not captured yet),
  * 'unpaid' or 'unknown' (no such checkout here).
  */
@@ -174,9 +181,13 @@ async function confirmWithRazorpay(rzpOrderId, { signature = '', waitForCapture 
   const existing = await Order.findOne({ 'paymentDetails.razorpayOrderId': rzpOrderId });
   if (existing?.paymentStatus === 'Completed') return { order: existing, state: 'paid' };
 
-  const expected =
-    existing || (await CheckoutAttempt.findOne({ razorpayOrderId: rzpOrderId }).lean())?.order;
+  const attempt = existing
+    ? null
+    : await CheckoutAttempt.findOne({ razorpayOrderId: rzpOrderId }).lean();
+  const expected = existing || attempt?.order;
   if (!expected) return { order: null, state: 'unknown' };
+  let mayCapture =
+    attempt?.autoReconcile === true && (waitForCapture || attempt.status === 'created');
 
   const amount = Math.round(Number(expected.pricing?.grandTotal || 0) * 100);
   // Capture can follow the customer's payment by a moment, so look again briefly
@@ -196,7 +207,19 @@ async function confirmWithRazorpay(rzpOrderId, { signature = '', waitForCapture 
       const { order } = await completeLinkedOrderInDb(rzpOrderId, captured.id, signature);
       return { order, state: 'paid' };
     }
-    if (!matching.some((p) => p.status === 'authorized')) return { order: null, state: 'unpaid' };
+    const authorized = matching.find((p) => p.status === 'authorized');
+    if (!authorized) return { order: null, state: 'unpaid' };
+    if (mayCapture) {
+      mayCapture = false;
+      try {
+        await razorpayInstance.payments.capture(authorized.id, amount, 'INR');
+        console.log(`[Payment] Captured authorized payment ${authorized.id} for ${rzpOrderId}`);
+      } catch (err) {
+        // Often just captured by another request at the same moment; Razorpay's record decides
+        console.warn(`[Payment] Capture of ${authorized.id} not accepted:`, describeRazorpayError(err));
+      }
+      continue; // read Razorpay's record again
+    }
     if (triesLeft <= 0) return { order: null, state: 'processing' };
     await new Promise((resolve) => setTimeout(resolve, 1500));
   }
