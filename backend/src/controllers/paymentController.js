@@ -3,6 +3,7 @@ import mongoose from 'mongoose';
 import { razorpayInstance, RAZORPAY_CONFIG } from '../config/razorpay.js';
 import { orderStore } from '../models/OrderStore.js';
 import { Order } from '../models/Order.js';
+import { CheckoutAttempt } from '../models/CheckoutAttempt.js';
 import { Product } from '../models/Product.js';
 import { Cart } from '../models/Cart.js';
 import { productStore } from '../models/ProductStore.js';
@@ -80,10 +81,54 @@ async function adjustMongooseProductStock(productId, variantLabelOrId, deltaQty)
 }
 
 /**
- * Mark the MongoDB order linked to a Razorpay order as paid, exactly once.
- * The conditional update is atomic, so when the browser verification and the
- * webhook arrive together, stock is reduced and the cart cleared only once.
- * Returns { order, newlyCompleted }; order is null when no linked order exists.
+ * Create the order for a paid checkout attempt. Call only after the payment is
+ * verified. The order reuses the attempt's _id, so when the browser verification
+ * and the webhook arrive together only one of them creates it.
+ * Returns the new order, or null when there is no attempt or the order exists.
+ */
+async function createOrderFromAttempt(rzpOrderId, paymentId, signature) {
+  const attempt = await CheckoutAttempt.findOne({ razorpayOrderId: rzpOrderId }).lean();
+  if (!attempt) return null;
+
+  let order;
+  try {
+    order = await Order.create({
+      ...attempt.order,
+      _id: attempt._id,
+      paymentStatus: 'Completed',
+      orderStatus: 'Confirmed',
+      paymentDetails: {
+        razorpayOrderId: rzpOrderId,
+        razorpayPaymentId: paymentId,
+        razorpaySignature: signature || '',
+        paidAt: new Date(),
+      },
+    });
+  } catch (err) {
+    if (err?.code === 11000 && (await Order.exists({ _id: attempt._id }))) return null;
+    throw err;
+  }
+
+  // Information only: the order above is what counts
+  await CheckoutAttempt.updateOne({ _id: attempt._id }, { $set: { status: 'paid' } }).catch(() => {});
+  return order;
+}
+
+/** Record that an unpaid attempt failed or was cancelled. Never touches orders. */
+async function markAttempt(rzpOrderId, status) {
+  if (!rzpOrderId) return;
+  await CheckoutAttempt.updateOne(
+    { razorpayOrderId: String(rzpOrderId), status: { $ne: 'paid' } },
+    { $set: { status } }
+  );
+}
+
+/**
+ * Record a verified payment, exactly once: creates the order from its checkout
+ * attempt, or completes an order that was saved before payment. Both are atomic,
+ * so when the browser verification and the webhook arrive together, stock is
+ * reduced and the cart cleared only once.
+ * Returns { order, newlyCompleted }; order is null when nothing is linked.
  */
 async function completeLinkedOrderInDb(rzpOrderId, paymentId, signature) {
   const set = {
@@ -94,11 +139,12 @@ async function completeLinkedOrderInDb(rzpOrderId, paymentId, signature) {
   };
   if (signature) set['paymentDetails.razorpaySignature'] = signature;
 
-  const completed = await Order.findOneAndUpdate(
-    { 'paymentDetails.razorpayOrderId': rzpOrderId, paymentStatus: { $ne: 'Completed' } },
-    { $set: set },
-    { returnDocument: 'after' }
-  );
+  const completed =
+    (await Order.findOneAndUpdate(
+      { 'paymentDetails.razorpayOrderId': rzpOrderId, paymentStatus: { $ne: 'Completed' } },
+      { $set: set },
+      { returnDocument: 'after' }
+    )) || (await createOrderFromAttempt(rzpOrderId, paymentId, signature));
 
   if (completed) {
     notifyOrderConfirmed(completed); // background owner alert; never throws
@@ -247,6 +293,41 @@ export async function createPaymentOrder(req, res) {
     const amountInPaise = Math.round(finalAmount * 100);
     const receiptId = `rcpt_${Date.now()}_${Math.floor(1000 + Math.random() * 9000)}`;
 
+    // Build the order data now and check that it would be a valid order, so that a
+    // customer can never pay for something that cannot be saved afterwards.
+    let attemptOrder = null;
+    if (!targetOrder && isDbConnected()) {
+      const addr = shippingAddress || {};
+      const str = (v) => String(v ?? '').trim();
+      attemptOrder = {
+        orderId: `LIL-${Date.now()}-${Math.floor(1000 + Math.random() * 9000)}`,
+        userId,
+        items: calculatedItems,
+        shippingAddress: {
+          firstName: str(addr.firstName),
+          lastName: str(addr.lastName),
+          email: str(addr.email || customer?.email || req.user?.email).toLowerCase(),
+          phone: str(addr.phone),
+          address: str(addr.address),
+          apartment: str(addr.apartment),
+          city: str(addr.city),
+          state: str(addr.state),
+          pincode: str(addr.pincode),
+          country: str(addr.country) || 'India',
+        },
+        pricing: { subtotal, shippingCharge: shipping, discountAmount: 0, grandTotal: finalAmount },
+        paymentMethod: 'razorpay',
+      };
+      try {
+        await new Order(attemptOrder).validate();
+      } catch {
+        return res.status(400).json({
+          success: false,
+          message: 'Please check your delivery details and item quantities, then try again.',
+        });
+      }
+    }
+
     let rzpOrder;
     try {
       rzpOrder = await razorpayInstance.orders.create({
@@ -282,40 +363,19 @@ export async function createPaymentOrder(req, res) {
       };
     }
 
-    // Save a Pending order in MongoDB linked to this Razorpay order, so that a
-    // captured payment can still be confirmed by the webhook if the customer's
-    // browser never returns, and survives app restarts. Stock is not reduced
-    // until the payment is confirmed. If this fails, checkout continues and the
-    // order is created on verification as before.
-    if (!targetOrder && isDbConnected()) {
+    // Save the checkout attempt before Razorpay opens. It is not an order: the order
+    // is created from it once the payment is verified by the browser or the webhook,
+    // so abandoned checkouts never appear as orders and paid ones are never lost.
+    // If it cannot be saved, stop here, before the customer can pay.
+    if (attemptOrder) {
       try {
-        const addr = shippingAddress || {};
-        const str = (v) => String(v ?? '').trim();
-        targetOrder = await Order.create({
-          orderId: `LIL-${Date.now()}-${Math.floor(1000 + Math.random() * 9000)}`,
-          userId,
-          items: calculatedItems,
-          shippingAddress: {
-            firstName: str(addr.firstName),
-            lastName: str(addr.lastName),
-            email: str(addr.email || customer?.email || req.user?.email).toLowerCase(),
-            phone: str(addr.phone),
-            address: str(addr.address),
-            apartment: str(addr.apartment),
-            city: str(addr.city),
-            state: str(addr.state),
-            pincode: str(addr.pincode),
-            country: str(addr.country) || 'India',
-          },
-          pricing: { subtotal, shippingCharge: shipping, discountAmount: 0, grandTotal: finalAmount },
-          paymentMethod: 'razorpay',
-          paymentStatus: 'Pending',
-          orderStatus: 'Pending',
-          paymentDetails: { razorpayOrderId: rzpOrder.id },
+        await CheckoutAttempt.create({ razorpayOrderId: rzpOrder.id, order: attemptOrder });
+      } catch (attemptErr) {
+        console.error('[Payment] Could not save checkout attempt:', attemptErr.message);
+        return res.status(503).json({
+          success: false,
+          message: 'Could not start the payment. You have not been charged. Please try again.',
         });
-      } catch (pendingErr) {
-        console.warn('[Payment] Could not save pending order; it will be created on verification:', pendingErr.message);
-        targetOrder = null;
       }
     }
 
@@ -329,7 +389,7 @@ export async function createPaymentOrder(req, res) {
       customer: customer || (shippingAddress ? { email: shippingAddress.email, phone: shippingAddress.phone } : {}),
       shippingAddress,
       billingAddress,
-      orderId: targetOrder?.orderId || null,
+      orderId: targetOrder?.orderId || attemptOrder?.orderId || null,
       userId,
     });
 
@@ -348,7 +408,7 @@ export async function createPaymentOrder(req, res) {
       success: true,
       keyId: RAZORPAY_CONFIG.keyId,
       order: rzpOrder,
-      associatedOrderId: targetOrder?.orderId || null,
+      associatedOrderId: targetOrder?.orderId || attemptOrder?.orderId || null,
     });
   } catch (error) {
     console.error('Error creating payment order:', error);
@@ -404,8 +464,9 @@ export async function verifyPayment(req, res) {
       });
     }
 
-    // C. Mark payment as processed to permanently prevent replay
-    orderStore.markPaymentProcessed(razorpay_payment_id);
+    // C. Mark payment as processed to permanently prevent replay. With MongoDB this is
+    // done after the order is saved, so a database error can be retried.
+    if (!isDbConnected()) orderStore.markPaymentProcessed(razorpay_payment_id);
 
     // D. Fetch Razorpay Session
     const session = orderStore.getRazorpayOrderSession(razorpay_order_id);
@@ -415,9 +476,8 @@ export async function verifyPayment(req, res) {
     let existingOrder = null;
 
     if (isDbConnected()) {
-      // Look up only by the signed Razorpay order id. This finds the Pending order
-      // saved at create-order even after an app restart, and a client-supplied
-      // orderId can never redirect a payment to a different order.
+      // Look up only by the signed Razorpay order id, so a client-supplied orderId
+      // can never redirect a payment to a different order.
       existingOrder = await Order.findOne({ 'paymentDetails.razorpayOrderId': razorpay_order_id });
     } else if (targetOrderId) {
       existingOrder = orderStore.getOrder(targetOrderId);
@@ -425,7 +485,28 @@ export async function verifyPayment(req, res) {
 
     let completedOrder = null;
 
-    if (existingOrder) {
+    if (!existingOrder && isDbConnected()) {
+      // Normal online checkout: create the order from the saved attempt
+      const { order } = await completeLinkedOrderInDb(
+        razorpay_order_id,
+        razorpay_payment_id,
+        razorpay_signature
+      );
+      completedOrder = order;
+
+      // Never build an order from data sent by the browser
+      if (!completedOrder && !session) {
+        console.error(`[Payment] Verified payment ${razorpay_payment_id} has no saved checkout (${razorpay_order_id})`);
+        return res.status(404).json({
+          success: false,
+          message: `Payment received, but we could not find your checkout. Please contact support with payment ID ${razorpay_payment_id}.`,
+        });
+      }
+    }
+
+    if (completedOrder) {
+      // Already handled above
+    } else if (existingOrder) {
       // Validate currency and amount against original order
       if (session && Math.abs(session.amount - existingOrder.pricing.grandTotal) > 0.01) {
         return res.status(400).json({
@@ -526,6 +607,8 @@ export async function verifyPayment(req, res) {
       }
     }
 
+    if (isDbConnected()) orderStore.markPaymentProcessed(razorpay_payment_id);
+
     return res.status(200).json({
       success: true,
       message: 'Payment verified successfully and order confirmed.',
@@ -582,10 +665,6 @@ export async function handleWebhook(req, res) {
     if (eventId && orderStore.isPaymentProcessed(`webhook_${eventId}`)) {
       return res.status(200).json({ success: true, message: 'Webhook event already processed' });
     }
-    if (eventId) {
-      orderStore.markPaymentProcessed(`webhook_${eventId}`);
-    }
-
     // Handle payment.captured
     if (event === 'payment.captured') {
       const payment = payload.payment.entity;
@@ -594,9 +673,11 @@ export async function handleWebhook(req, res) {
 
       // Update matching order in DB or Store
       if (isDbConnected()) {
-        const order = await Order.findOne({ 'paymentDetails.razorpayOrderId': rzpOrderId });
+        const order =
+          (await Order.findOne({ 'paymentDetails.razorpayOrderId': rzpOrderId })) ||
+          (await CheckoutAttempt.findOne({ razorpayOrderId: rzpOrderId }).lean())?.order;
         if (!order) {
-          console.warn(`[Razorpay Webhook] No order linked to Razorpay order ${rzpOrderId}`);
+          console.warn(`[Razorpay Webhook] No checkout linked to Razorpay order ${rzpOrderId}`);
         } else if (Math.round(Number(order.pricing?.grandTotal || 0) * 100) !== Number(payment.amount)) {
           console.warn(`[Razorpay Webhook] Amount mismatch for ${order.orderId}; not marking as paid`);
         } else {
@@ -624,11 +705,12 @@ export async function handleWebhook(req, res) {
       const rzpOrderId = payment.order_id;
 
       if (isDbConnected()) {
-        const order = await Order.findOne({ 'paymentDetails.razorpayOrderId': rzpOrderId });
-        if (order && order.paymentStatus !== 'Completed') {
-          order.paymentStatus = 'Failed';
-          await order.save();
-        }
+        await markAttempt(rzpOrderId, 'failed');
+        // Atomic: can never overwrite a payment that completes at the same moment
+        await Order.updateOne(
+          { 'paymentDetails.razorpayOrderId': rzpOrderId, paymentStatus: 'Pending' },
+          { $set: { paymentStatus: 'Failed' } }
+        );
       } else {
         const allOrders = orderStore.getAllOrders();
         const order = allOrders.find(
@@ -638,6 +720,11 @@ export async function handleWebhook(req, res) {
           order.paymentStatus = 'Failed';
         }
       }
+    }
+
+    // Only now: if saving failed above, Razorpay's retry must be processed again
+    if (eventId) {
+      orderStore.markPaymentProcessed(`webhook_${eventId}`);
     }
 
     return res.status(200).json({
@@ -659,11 +746,18 @@ export async function handlePaymentFailure(req, res) {
     const { razorpay_order_id, error, orderId } = req.body;
     console.warn(`[Payment Gateway Alert] Payment failed for Razorpay Order ${razorpay_order_id}:`, error);
 
+    if (isDbConnected()) {
+      // The checkout page sends a text when the customer closes the payment window,
+      // and Razorpay's error object when a payment fails
+      await markAttempt(razorpay_order_id, typeof error === 'string' ? 'cancelled' : 'failed');
+    }
+
     const targetOrderId = orderId;
     if (targetOrderId) {
       if (isDbConnected()) {
         await Order.findOneAndUpdate(
-          { orderId: targetOrderId },
+          // This endpoint is public: it must never change paid or COD orders
+          { orderId: String(targetOrderId), paymentMethod: { $ne: 'cod' }, paymentStatus: 'Pending' },
           { $set: { paymentStatus: 'Failed' } }
         );
       } else {

@@ -1,5 +1,5 @@
 import mongoose from 'mongoose';
-import { Order } from '../models/Order.js';
+import { Order, EXCLUDE_UNPAID_ONLINE } from '../models/Order.js';
 import { Product } from '../models/Product.js';
 import { User } from '../models/User.js';
 import { orderStore } from '../models/OrderStore.js';
@@ -29,13 +29,13 @@ export async function getDashboardStats(req, res, next) {
       ] = await Promise.all([
         User.countDocuments({ role: 'customer' }),
         Product.countDocuments(),
-        Order.countDocuments(),
-        Order.countDocuments({ orderStatus: 'Pending' }),
+        Order.countDocuments(EXCLUDE_UNPAID_ONLINE),
+        Order.countDocuments({ ...EXCLUDE_UNPAID_ONLINE, orderStatus: 'Pending' }),
         Order.countDocuments({ orderStatus: 'Delivered' }),
         Product.find({ stock: { $lte: 10 } })
           .select('name sku stock price images')
           .limit(10),
-        Order.find()
+        Order.find(EXCLUDE_UNPAID_ONLINE)
           .sort({ createdAt: -1 })
           .limit(5)
           .select('orderId pricing orderStatus paymentStatus paymentMethod createdAt shippingAddress'),

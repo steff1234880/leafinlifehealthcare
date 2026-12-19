@@ -1,6 +1,6 @@
 import crypto from 'crypto';
 import mongoose from 'mongoose';
-import { Order } from '../models/Order.js';
+import { Order, EXCLUDE_UNPAID_ONLINE } from '../models/Order.js';
 import { Product } from '../models/Product.js';
 import { Cart } from '../models/Cart.js';
 import { orderStore } from '../models/OrderStore.js';
@@ -405,6 +405,7 @@ export async function getUserOrders(req, res, next) {
 
     if (isDbConnected()) {
       const query = {
+        ...EXCLUDE_UNPAID_ONLINE,
         $or: [
           { userId },
           ...(userEmail ? [{ 'shippingAddress.email': userEmail }] : []),
@@ -580,7 +581,7 @@ export async function cancelOrder(req, res, next) {
 export async function getAllOrdersAdmin(req, res, next) {
   try {
     if (isDbConnected()) {
-      const orders = await Order.find().sort({ createdAt: -1 });
+      const orders = await Order.find(EXCLUDE_UNPAID_ONLINE).sort({ createdAt: -1 });
       return res.status(200).json({
         success: true,
         count: orders.length,

@@ -1,6 +1,6 @@
 import mongoose from 'mongoose';
 import { User } from '../models/User.js';
-import { Order } from '../models/Order.js';
+import { Order, EXCLUDE_UNPAID_ONLINE } from '../models/Order.js';
 import { userStore } from '../models/UserStore.js';
 import { orderStore } from '../models/OrderStore.js';
 
@@ -142,6 +142,7 @@ export async function getCustomerById(req, res, next) {
       }
 
       orders = await Order.find({
+        ...EXCLUDE_UNPAID_ONLINE,
         $or: [{ userId: customer._id }, { 'shippingAddress.email': customer.email }],
       }).sort({ createdAt: -1 });
 

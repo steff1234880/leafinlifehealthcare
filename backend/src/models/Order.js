@@ -121,5 +121,20 @@ const orderSchema = new mongoose.Schema(
   }
 );
 
+/**
+ * Filter for order lists and counts: leaves out online checkouts that were never
+ * paid. COD orders are always included, as are unpaid online orders an admin has
+ * already moved forward (e.g. to Confirmed).
+ */
+export const EXCLUDE_UNPAID_ONLINE = {
+  $nor: [
+    {
+      paymentMethod: { $ne: 'cod' },
+      paymentStatus: { $in: ['Pending', 'Failed'] },
+      orderStatus: { $in: ['Pending', 'Cancelled'] },
+    },
+  ],
+};
+
 export const Order = mongoose.models.Order || mongoose.model('Order', orderSchema);
 
