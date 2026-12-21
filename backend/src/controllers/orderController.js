@@ -1,6 +1,7 @@
 import crypto from 'crypto';
 import mongoose from 'mongoose';
 import { Order, EXCLUDE_UNPAID_ONLINE } from '../models/Order.js';
+import { createOrderWithNextId } from '../models/OrderCounter.js';
 import { Product } from '../models/Product.js';
 import { Cart } from '../models/Cart.js';
 import { orderStore } from '../models/OrderStore.js';
@@ -368,7 +369,7 @@ export async function createOrder(req, res, next) {
 
     if (isDbConnected()) {
       // Create Mongoose Order
-      const newOrder = await Order.create(orderPayload);
+      const newOrder = await createOrderWithNextId(orderPayload);
 
       // Alert the owner in the background. Online orders are alerted once paid.
       if (isCod) notifyOrderConfirmed(newOrder);

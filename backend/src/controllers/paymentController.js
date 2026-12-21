@@ -3,6 +3,7 @@ import mongoose from 'mongoose';
 import { razorpayInstance, RAZORPAY_CONFIG } from '../config/razorpay.js';
 import { orderStore } from '../models/OrderStore.js';
 import { Order } from '../models/Order.js';
+import { createOrderWithNextId } from '../models/OrderCounter.js';
 import { CheckoutAttempt } from '../models/CheckoutAttempt.js';
 import { Product } from '../models/Product.js';
 import { Cart } from '../models/Cart.js';
@@ -92,7 +93,7 @@ async function createOrderFromAttempt(rzpOrderId, paymentId, signature) {
 
   let order;
   try {
-    order = await Order.create({
+    order = await createOrderWithNextId({
       ...attempt.order,
       _id: attempt._id,
       paymentStatus: 'Completed',
