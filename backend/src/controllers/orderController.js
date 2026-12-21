@@ -7,6 +7,7 @@ import { orderStore } from '../models/OrderStore.js';
 import { productStore } from '../models/ProductStore.js';
 import { cartStore } from '../models/CartStore.js';
 import { notifyOrderConfirmed } from '../services/orderNotifications.js';
+import { isCodEnabled, COD_DISABLED_MESSAGE } from './codSettingController.js';
 
 const isDbConnected = () => mongoose.connection.readyState === 1;
 
@@ -226,6 +227,10 @@ export async function createOrder(req, res, next) {
       });
     }
     const userId = req.user?.id || 'guest';
+
+    if (String(paymentMethod).toLowerCase() === 'cod' && !(await isCodEnabled())) {
+      return res.status(403).json({ success: false, message: COD_DISABLED_MESSAGE });
+    }
 
     // Validate shipping address
     if (!shippingAddress) {

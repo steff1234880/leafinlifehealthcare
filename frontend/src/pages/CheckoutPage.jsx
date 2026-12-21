@@ -111,6 +111,7 @@ export default function CheckoutPage() {
 
   const [shippingMethod, setShippingMethod] = useState('standard_free'); // 'standard_free'
   const [paymentMethod, setPaymentMethod] = useState('online'); // 'online' (Razorpay) or 'cod'
+  const [codEnabled, setCodEnabled] = useState(false); // switched on by the admin
 
   // Validation & Processing states
   const [errors, setErrors] = useState({});
@@ -123,6 +124,26 @@ export default function CheckoutPage() {
   // Scroll to top upon mount
   useEffect(() => {
     window.scrollTo({ top: 0, behavior: 'smooth' });
+  }, []);
+
+  // Offer Cash on Delivery only while the admin has it switched on
+  useEffect(() => {
+    let active = true;
+    const checkCod = () =>
+      orderService
+        .getCodStatus()
+        .then((enabled) => {
+          if (!active) return;
+          setCodEnabled(enabled);
+          if (!enabled) setPaymentMethod('online');
+        })
+        .catch(() => {}); // the server checks again when the order is placed
+    checkCod();
+    const timer = setInterval(checkCod, 10000);
+    return () => {
+      active = false;
+      clearInterval(timer);
+    };
   }, []);
 
   // Pre-apply discount if found
@@ -1068,7 +1089,7 @@ export default function CheckoutPage() {
                   </div>
 
                   {/* Option 2: Cash on Delivery (COD) */}
-                  <div className={`p-4 ${paymentMethod === 'cod' ? 'bg-[#fef9ea]/40' : 'bg-white'}`}>
+                  {codEnabled && <div className={`p-4 ${paymentMethod === 'cod' ? 'bg-[#fef9ea]/40' : 'bg-white'}`}>
                     <label className="flex items-center justify-between cursor-pointer">
                       <div className="flex items-center space-x-3">
                         <input
@@ -1093,7 +1114,7 @@ export default function CheckoutPage() {
                         Please keep exact cash ready upon arrival of your delivery associate. Our courier team will contact you prior to delivery.
                       </p>
                     )}
-                  </div>
+                  </div>}
                 </div>
               </section>
 

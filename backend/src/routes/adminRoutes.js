@@ -8,6 +8,7 @@ import {
   getDashboardStats,
   getSalesReport,
 } from '../controllers/dashboardController.js';
+import { getCodStatus, updateCodStatus } from '../controllers/codSettingController.js';
 import { requireAuth, requireAdmin } from '../middleware/auth.js';
 
 const router = express.Router();
@@ -23,6 +24,10 @@ router.get('/dashboard/sales-report', getSalesReport);
 router.get('/customers', getCustomers);
 router.get('/customers/:id', getCustomerById);
 router.patch('/customers/:id/status', updateCustomerStatus);
+
+// Cash on Delivery setting
+router.get('/settings/cod', getCodStatus);
+router.put('/settings/cod', updateCodStatus);
 
 export default router;
 

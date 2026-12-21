@@ -270,6 +270,12 @@ export const orderService = {
     return data.checkout || data;
   },
 
+  // Whether Cash on Delivery is available
+  getCodStatus: async () => {
+    const { data } = await apiClient.get('/orders/cod-status');
+    return data.enabled === true;
+  },
+
   // Create an order (COD or Online)
   createOrder: async ({ shippingAddress, paymentMethod = 'online', customItems }) => {
     const { data } = await apiClient.post('/orders', {
@@ -421,6 +427,17 @@ export const adminService = {
       reason,
     });
     return data.order || data;
+  },
+
+  // Cash on Delivery setting
+  getCodSetting: async () => {
+    const { data } = await apiClient.get('/admin/settings/cod');
+    return data.enabled === true;
+  },
+
+  updateCodSetting: async (enabled) => {
+    const { data } = await apiClient.put('/admin/settings/cod', { enabled });
+    return data.enabled === true;
   },
 
   // Image Upload

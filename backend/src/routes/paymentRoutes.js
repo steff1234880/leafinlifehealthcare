@@ -8,6 +8,7 @@ import {
   getOrders,
   getOrderById,
 } from '../controllers/paymentController.js';
+import { requireCodEnabled } from '../controllers/codSettingController.js';
 
 const router = Router();
 
@@ -24,7 +25,7 @@ router.post('/webhook', handleWebhook);
 router.post('/failure', handlePaymentFailure);
 
 // COD order placement
-router.post('/cod-order', createCodOrder);
+router.post('/cod-order', requireCodEnabled, createCodOrder);
 
 // Order inquiry endpoints
 router.get('/orders', getOrders);

@@ -71,6 +71,15 @@ export default function AdminSidebar({ isMobileOpen, setIsMobileOpen }) {
         </svg>
       ),
     },
+    {
+      to: '/admin/settings',
+      label: 'Settings',
+      icon: (
+        <svg className="w-[17px] h-[17px] mr-2.5 shrink-0" fill="none" stroke="currentColor" viewBox="0 0 24 24">
+          <path strokeLinecap="round" strokeLinejoin="round" strokeWidth="1.8" d="M4 6h8m4 0h4M14 4v4M4 12h2m4 0h10M8 10v4M4 18h8m4 0h4M14 16v4" />
+        </svg>
+      ),
+    },
   ];
 
   const handleLogout = () => {
