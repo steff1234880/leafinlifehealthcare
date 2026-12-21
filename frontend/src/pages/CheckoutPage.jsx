@@ -176,9 +176,9 @@ export default function CheckoutPage() {
     }
   }, [cartSubtotal]);
 
-  // Shipping cost logic: ₹40 for Kerala, ₹50 outside Kerala
+  // Shipping cost logic: ₹40 for Kerala, ₹60 outside Kerala
   const isKerala = String(shippingAddress.state || '').trim().toLowerCase() === 'kerala';
-  const shippingCost = isKerala ? 40 : 50;
+  const shippingCost = isKerala ? 40 : 60;
   const discountAmount = appliedDiscount ? Number(appliedDiscount.discountAmount || 0) : 0;
   const grandTotal = Math.max(0, cartSubtotal - discountAmount + shippingCost);
 
@@ -1374,7 +1374,7 @@ export default function CheckoutPage() {
                   <span>Shipping</span>
                   <span className="text-[10px] text-stone-400 uppercase tracking-wider">(Standard)</span>
                 </span>
-                <span className="text-[#586c38] font-semibold uppercase text-xs tracking-wider">Free</span>
+                <span className="font-medium text-stone-900">{formatPrice(shippingCost)}</span>
               </div>
               <div className="flex justify-between font-bold text-stone-900 text-lg pt-4 border-t border-stone-200">
                 <span>Total</span>

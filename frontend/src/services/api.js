@@ -389,8 +389,8 @@ export const adminService = {
     return data;
   },
 
-  updateStock: async (id, stock) => {
-    const { data } = await apiClient.patch(`/products/${id}/stock`, { stock });
+  updateStock: async (id, stock, variantId) => {
+    const { data } = await apiClient.patch(`/products/${id}/stock`, { stock, variantId });
     return data;
   },
 

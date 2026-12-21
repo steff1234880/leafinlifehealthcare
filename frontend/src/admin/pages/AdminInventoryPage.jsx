@@ -7,7 +7,22 @@ export default function AdminInventoryPage() {
   const [search, setSearch] = useState('');
   const [filterType, setFilterType] = useState('all'); // 'all', 'low', 'out'
 
-  const filtered = products.filter((p) => {
+  // Products sold in several sizes get one row per size, each with its own stock
+  const rows = products.flatMap((p) =>
+    p.variants?.length > 0
+      ? p.variants.map((v) => ({
+          ...p,
+          key: `${p._id}-${v.id}`,
+          variantId: v.id,
+          size: v.size,
+          sku: v.sku || p.sku,
+          price: v.price,
+          stock: v.stock,
+        }))
+      : [{ ...p, key: p._id }]
+  );
+
+  const filtered = rows.filter((p) => {
     const matchesSearch = p.title.toLowerCase().includes(search.toLowerCase());
     const stock = Number(p.stock) || 0;
     if (filterType === 'out') return matchesSearch && stock === 0;
@@ -22,12 +37,9 @@ export default function AdminInventoryPage() {
     })}`;
   };
 
-  const handleStockChange = (id, delta) => {
-    const prod = products.find((p) => p._id === id);
-    if (prod) {
-      const current = Number(prod.stock) || 0;
-      updateProductStock(id, Math.max(0, current + delta));
-    }
+  const handleStockChange = (row, delta) => {
+    const current = Number(row.stock) || 0;
+    updateProductStock(row._id, Math.max(0, current + delta), row.variantId);
   };
 
   return (
@@ -53,7 +65,7 @@ export default function AdminInventoryPage() {
           }`}
         >
           <p className="text-xs font-semibold uppercase tracking-wider opacity-80 m-0">Total Items</p>
-          <div className="admin-stat-value font-bold font-heading mt-1">{products.length}</div>
+          <div className="admin-stat-value font-bold font-heading mt-1">{rows.length}</div>
         </button>
 
         <button
@@ -67,7 +79,7 @@ export default function AdminInventoryPage() {
         >
           <p className="text-xs font-semibold uppercase tracking-wider opacity-80 m-0">Low Stock (≤10)</p>
           <div className="admin-stat-value font-bold font-heading mt-1">
-            {products.filter((p) => (Number(p.stock) || 0) > 0 && (Number(p.stock) || 0) <= 10).length}
+            {rows.filter((p) => (Number(p.stock) || 0) > 0 && (Number(p.stock) || 0) <= 10).length}
           </div>
         </button>
 
@@ -82,7 +94,7 @@ export default function AdminInventoryPage() {
         >
           <p className="text-xs font-semibold uppercase tracking-wider opacity-80 m-0">Out of Stock (0)</p>
           <div className="admin-stat-value font-bold font-heading mt-1">
-            {products.filter((p) => (Number(p.stock) || 0) === 0).length}
+            {rows.filter((p) => (Number(p.stock) || 0) === 0).length}
           </div>
         </button>
       </div>
@@ -127,7 +139,7 @@ export default function AdminInventoryPage() {
                 filtered.map((prod) => {
                   const stock = Number(prod.stock) || 0;
                   return (
-                    <tr key={prod._id} className="hover:bg-stone-50/70 transition-colors">
+                    <tr key={prod.key} className="hover:bg-stone-50/70 transition-colors">
                       <td className="py-3 px-4 max-w-[320px]">
                         <div className="flex items-center gap-3 min-w-0">
                           <img
@@ -136,20 +148,11 @@ export default function AdminInventoryPage() {
                             className="w-10 h-10 object-cover rounded-lg border border-stone-200 bg-stone-50 shrink-0"
                           />
                           <div className="min-w-0 flex-1">
-                            <p className="font-semibold text-stone-900 truncate m-0">{prod.title}</p>
+                            <p className="font-semibold text-stone-900 truncate m-0">
+                              {prod.title}
+                              {prod.size && ` – ${prod.size}`}
+                            </p>
                             <p className="text-xs text-stone-400 m-0 mt-0.5 truncate">SKU: {prod.sku || prod._id}</p>
-                            {Array.isArray(prod.variants) && prod.variants.length > 0 && (
-                              <div className="flex flex-wrap gap-1 mt-1">
-                                {prod.variants.map((v, vIdx) => (
-                                  <span
-                                    key={v.id || vIdx}
-                                    className="inline-block px-1.5 py-0.5 rounded bg-stone-100 border border-stone-200 text-[11px] text-stone-700 font-medium whitespace-nowrap"
-                                  >
-                                    {v.size}: <strong>{v.stock ?? 0}</strong>
-                                  </span>
-                                ))}
-                              </div>
-                            )}
                           </div>
                         </div>
                       </td>
@@ -161,7 +164,7 @@ export default function AdminInventoryPage() {
                           type="number"
                           min="0"
                           value={prod.stock ?? 0}
-                          onChange={(e) => updateProductStock(prod._id, e.target.value)}
+                          onChange={(e) => updateProductStock(prod._id, e.target.value, prod.variantId)}
                           className="w-20 h-8 text-center border border-stone-300 rounded-md font-semibold text-xs focus:outline-none focus:border-[#586c38] bg-white"
                         />
                       </td>
@@ -182,7 +185,7 @@ export default function AdminInventoryPage() {
                         <div className="inline-flex items-center justify-end gap-1.5">
                           <button
                             type="button"
-                            onClick={() => handleStockChange(prod._id, -1)}
+                            onClick={() => handleStockChange(prod, -1)}
                             disabled={stock === 0}
                             className="h-7 px-2.5 bg-stone-100 hover:bg-stone-200 text-stone-700 font-semibold rounded-md text-xs border border-stone-200 disabled:opacity-40 cursor-pointer"
                           >
@@ -190,14 +193,14 @@ export default function AdminInventoryPage() {
                           </button>
                           <button
                             type="button"
-                            onClick={() => handleStockChange(prod._id, 1)}
+                            onClick={() => handleStockChange(prod, 1)}
                             className="h-7 px-2.5 bg-stone-100 hover:bg-stone-200 text-stone-700 font-semibold rounded-md text-xs border border-stone-200 cursor-pointer"
                           >
                             +1
                           </button>
                           <button
                             type="button"
-                            onClick={() => handleStockChange(prod._id, 10)}
+                            onClick={() => handleStockChange(prod, 10)}
                             className="h-7 px-3 bg-[#2f3e10] hover:bg-[#586c38] text-white font-semibold rounded-md text-xs border-0 cursor-pointer"
                           >
                             +10 Restock

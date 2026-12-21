@@ -293,11 +293,21 @@ export function AdminProvider({ children }) {
     }
   };
 
-  const updateProductStock = async (id, newStock) => {
+  const updateProductStock = async (id, newStock, variantId) => {
     try {
-      await adminService.updateStock(id, newStock);
+      const { stock } = await adminService.updateStock(id, newStock, variantId);
       setProducts((prev) =>
-        prev.map((p) => (String(p._id) === String(id) ? { ...p, stock: Number(newStock) } : p))
+        prev.map((p) =>
+          String(p._id) === String(id)
+            ? {
+                ...p,
+                stock,
+                variants: (p.variants || []).map((v) =>
+                  v.id === variantId ? { ...v, stock: Number(newStock) } : v
+                ),
+              }
+            : p
+        )
       );
     } catch (err) {
       console.error('Failed to update stock:', err);

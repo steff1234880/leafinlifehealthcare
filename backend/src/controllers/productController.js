@@ -1,4 +1,5 @@
 import { Product } from '../models/Product.js';
+import { setVariantStock } from '../models/ProductStock.js';
 import { productStore } from '../models/ProductStore.js';
 import mongoose from 'mongoose';
 import fs from 'fs';
@@ -553,7 +554,7 @@ export const deleteProduct = async (req, res, next) => {
 export const updateStock = async (req, res, next) => {
   try {
     const { id } = req.params;
-    const { stock } = req.body;
+    const { stock, variantId } = req.body;
 
     if (stock === undefined || isNaN(Number(stock)) || Number(stock) < 0) {
       return res.status(400).json({
@@ -578,8 +579,19 @@ export const updateStock = async (req, res, next) => {
         });
       }
 
-      product.stock = Number(stock);
-      await product.save();
+      if (product.variants.length > 0) {
+        // Each size has its own stock; the product total is only their sum
+        product = variantId ? await setVariantStock(product._id, variantId, stock) : null;
+        if (!product) {
+          return res.status(400).json({
+            success: false,
+            message: 'Please choose which size to update the stock for',
+          });
+        }
+      } else {
+        product.stock = Number(stock);
+        await product.save();
+      }
 
       return res.status(200).json({
         success: true,

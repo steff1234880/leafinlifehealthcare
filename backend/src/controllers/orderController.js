@@ -3,6 +3,7 @@ import mongoose from 'mongoose';
 import { Order, EXCLUDE_UNPAID_ONLINE } from '../models/Order.js';
 import { createOrderWithNextId } from '../models/OrderCounter.js';
 import { Product } from '../models/Product.js';
+import { adjustItemStock, findRequestedVariant, unknownVariantError } from '../models/ProductStock.js';
 import { Cart } from '../models/Cart.js';
 import { orderStore } from '../models/OrderStore.js';
 import { productStore } from '../models/ProductStore.js';
@@ -40,47 +41,12 @@ function resolveOrderVariant(product, variantInput, variantIdInput) {
   const targetId = String(variantIdInput || '').trim().toLowerCase();
 
   if (targetVar || targetId) {
-    const matched = variants.find(
-      (v) =>
-        (targetVar && String(v.size || '').trim().toLowerCase() === targetVar) ||
-        (targetId && String(v.id || v._id || '').trim().toLowerCase() === targetId)
-    );
-    if (matched) return matched;
+    const matched = findRequestedVariant(variants, targetVar, targetId);
+    if (!matched) throw unknownVariantError(product, variantInput);
+    return matched;
   }
 
   return variants[0];
-}
-
-/**
- * Helper to adjust stock on Mongoose Product (supports variant stock + total stock)
- */
-async function adjustMongooseProductStock(productId, variantLabelOrId, deltaQty) {
-  let prod = null;
-  if (mongoose.isValidObjectId(productId)) {
-    prod = await Product.findById(productId);
-  }
-  if (!prod) {
-    prod = await Product.findOne({ slug: String(productId).toLowerCase() });
-  }
-  if (!prod) return;
-
-  if (variantLabelOrId && Array.isArray(prod.variants) && prod.variants.length > 0) {
-    const cleanTarget = String(variantLabelOrId).trim().toLowerCase();
-    const vIdx = prod.variants.findIndex(
-      (v) =>
-        String(v.size || '').trim().toLowerCase() === cleanTarget ||
-        String(v.id || '').trim().toLowerCase() === cleanTarget
-    );
-    if (vIdx > -1) {
-      prod.variants[vIdx].stock = Math.max(0, Number(prod.variants[vIdx].stock || 0) + deltaQty);
-      prod.stock = prod.variants.reduce((sum, v) => sum + Number(v.stock || 0), 0);
-      await prod.save();
-      return;
-    }
-  }
-
-  prod.stock = Math.max(0, Number(prod.stock || 0) + deltaQty);
-  await prod.save();
 }
 
 /**
@@ -95,7 +61,7 @@ function stockWasDeducted(order) {
 
 /**
  * Calculate pricing strictly from trusted product catalog
- * Kerala delivery: ₹40 shipping, Outside Kerala: ₹50 shipping
+ * Kerala delivery: ₹40 shipping, Outside Kerala: ₹60 shipping
  */
 function calculateOrderPricing(validatedItems, shippingAddress = {}) {
   const subtotal = Math.round(
@@ -103,7 +69,7 @@ function calculateOrderPricing(validatedItems, shippingAddress = {}) {
   ) / 100;
 
   const state = String(shippingAddress?.state || '').trim().toLowerCase();
-  const shippingCharge = state === 'kerala' ? 40 : 50;
+  const shippingCharge = state === 'kerala' ? 40 : 60;
   const discountAmount = 0; // Configurable coupon/promotional discount
   const grandTotal = Math.round((subtotal + shippingCharge - discountAmount) * 100) / 100;
 
@@ -377,7 +343,7 @@ export async function createOrder(req, res, next) {
       // If COD order, reduce stock immediately and clear user cart
       if (isCod) {
         for (const item of validatedItems) {
-          await adjustMongooseProductStock(item.productId, item.variant || item.variantId, -item.quantity);
+          await adjustItemStock(item, -item.quantity);
         }
         await Cart.findOneAndUpdate({ userId }, { $set: { items: [], totalQuantity: 0, totalAmount: 0 } });
       }
@@ -559,7 +525,7 @@ export async function cancelOrder(req, res, next) {
       // Restore stock (only if it was deducted)
       if (stockWasDeducted(order)) {
         for (const item of order.items) {
-          await adjustMongooseProductStock(item.productId, item.variant || item.variantId, item.quantity);
+          await adjustItemStock(item, item.quantity);
         }
       }
 
@@ -660,7 +626,7 @@ export async function updateOrderStatusAdmin(req, res, next) {
         // Restore stock if it was not already cancelled
         if (previousStatus !== 'Cancelled' && stockWasDeducted(order)) {
           for (const item of order.items) {
-            await adjustMongooseProductStock(item.productId, item.variant || item.variantId, item.quantity);
+            await adjustItemStock(item, item.quantity);
           }
         }
       }

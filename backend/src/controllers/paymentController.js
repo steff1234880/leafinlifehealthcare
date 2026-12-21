@@ -6,6 +6,7 @@ import { Order } from '../models/Order.js';
 import { createOrderWithNextId } from '../models/OrderCounter.js';
 import { CheckoutAttempt } from '../models/CheckoutAttempt.js';
 import { Product } from '../models/Product.js';
+import { adjustItemStock, findRequestedVariant, unknownVariantError } from '../models/ProductStock.js';
 import { Cart } from '../models/Cart.js';
 import { productStore } from '../models/ProductStore.js';
 import { cartStore } from '../models/CartStore.js';
@@ -41,44 +42,12 @@ function resolvePaymentVariant(product, variantInput, variantIdInput) {
   const targetId = String(variantIdInput || '').trim().toLowerCase();
 
   if (targetVar || targetId) {
-    const matched = variants.find(
-      (v) =>
-        (targetVar && String(v.size || '').trim().toLowerCase() === targetVar) ||
-        (targetId && String(v.id || v._id || '').trim().toLowerCase() === targetId)
-    );
-    if (matched) return matched;
+    const matched = findRequestedVariant(variants, targetVar, targetId);
+    if (!matched) throw unknownVariantError(product, variantInput);
+    return matched;
   }
 
   return variants[0];
-}
-
-async function adjustMongooseProductStock(productId, variantLabelOrId, deltaQty) {
-  let prod = null;
-  if (mongoose.isValidObjectId(productId)) {
-    prod = await Product.findById(productId);
-  }
-  if (!prod) {
-    prod = await Product.findOne({ slug: String(productId).toLowerCase() });
-  }
-  if (!prod) return;
-
-  if (variantLabelOrId && Array.isArray(prod.variants) && prod.variants.length > 0) {
-    const cleanTarget = String(variantLabelOrId).trim().toLowerCase();
-    const vIdx = prod.variants.findIndex(
-      (v) =>
-        String(v.size || '').trim().toLowerCase() === cleanTarget ||
-        String(v.id || '').trim().toLowerCase() === cleanTarget
-    );
-    if (vIdx > -1) {
-      prod.variants[vIdx].stock = Math.max(0, Number(prod.variants[vIdx].stock || 0) + deltaQty);
-      prod.stock = prod.variants.reduce((sum, v) => sum + Number(v.stock || 0), 0);
-      await prod.save();
-      return;
-    }
-  }
-
-  prod.stock = Math.max(0, Number(prod.stock || 0) + deltaQty);
-  await prod.save();
 }
 
 /**
@@ -150,7 +119,7 @@ async function completeLinkedOrderInDb(rzpOrderId, paymentId, signature) {
   if (completed) {
     notifyOrderConfirmed(completed); // background owner alert; never throws
     for (const item of completed.items) {
-      await adjustMongooseProductStock(item.productId, item.variant || item.variantId, -item.quantity);
+      await adjustItemStock(item, -item.quantity);
     }
     await Cart.findOneAndUpdate(
       { userId: completed.userId },
@@ -443,7 +412,7 @@ export async function createPaymentOrder(req, res) {
         calculatedItems.reduce((acc, it) => acc + it.price * it.quantity, 0) * 100
       ) / 100;
       const state = String(shippingAddress?.state || '').trim().toLowerCase();
-      shipping = state === 'kerala' ? 40 : 50;
+      shipping = state === 'kerala' ? 40 : 60;
       finalAmount = Math.round((subtotal + shipping) * 100) / 100;
     }
 
@@ -579,6 +548,9 @@ export async function createPaymentOrder(req, res) {
       associatedOrderId: targetOrder?.orderId || attemptOrder?.orderId || null,
     });
   } catch (error) {
+    if (error.statusCode === 400) {
+      return res.status(400).json({ success: false, message: error.message });
+    }
     console.error('Error creating payment order:', error);
     return res.status(500).json({
       success: false,
@@ -691,7 +663,7 @@ export async function verifyPayment(req, res) {
         finalItems.reduce((acc, it) => acc + (it.price || 0) * (it.quantity || 1), 0) * 100
       ) / 100;
       const shippingState = String(finalShipping?.state || '').trim().toLowerCase();
-      const shippingCharge = shippingState === 'kerala' ? 40 : 50;
+      const shippingCharge = shippingState === 'kerala' ? 40 : 60;
 
       const newOrderPayload = {
         orderId: `LIL-${Date.now()}-${Math.floor(1000 + Math.random() * 9000)}`,
