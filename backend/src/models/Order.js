@@ -108,6 +108,12 @@ const orderSchema = new mongoose.Schema(
       enum: ['Pending', 'Confirmed', 'Processing', 'Shipped', 'Delivered', 'Cancelled'],
       default: 'Pending',
     },
+    // Courier details entered by the admin when the order is shipped
+    shipment: {
+      courierName: { type: String, trim: true },
+      awbNumber: { type: String, trim: true },
+      shippedAt: { type: Date },
+    },
     cancellationReason: {
       type: String,
       default: '',

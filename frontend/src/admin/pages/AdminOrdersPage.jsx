@@ -2,9 +2,11 @@ import React, { useState } from 'react';
 import { useAdmin } from '../AdminContext';
 import { getProductImageUrl } from '../../utils/imageUtils';
 import { getPaymentStatusLabel } from '../../utils/orderStatus';
+import { formatShippingDate, getTrackingUrl } from '../../utils/shipment';
+import ShipOrderDialog from '../components/ShipOrderDialog';
 
 export default function AdminOrdersPage() {
-  const { orders, products, updateOrderStatus, cancelOrder } = useAdmin();
+  const { orders, products, updateOrderStatus, markOrderShipped, cancelOrder } = useAdmin();
 
   const [filterStatus, setFilterStatus] = useState('all');
   const [searchQuery, setSearchQuery] = useState('');
@@ -13,6 +15,7 @@ export default function AdminOrdersPage() {
   const [cancelReason, setCancelReason] = useState('Customer requested cancellation');
   const [isCancelling, setIsCancelling] = useState(false);
   const [cancelError, setCancelError] = useState('');
+  const [shippingOrder, setShippingOrder] = useState(null);
 
   const filteredOrders = orders.filter((o) => {
     const matchesStatus = filterStatus === 'all' || (o.orderStatus || 'Processing') === filterStatus;
@@ -31,11 +34,24 @@ export default function AdminOrdersPage() {
     })}`;
   };
 
-  const handleStatusChange = (orderId, newStatus) => {
+  const handleStatusChange = (order, newStatus) => {
+    // Shipping needs an AWB number, so ask for the courier details first
+    if (newStatus === 'Shipped') {
+      setShippingOrder(order);
+      return;
+    }
+    const { orderId } = order;
     updateOrderStatus(orderId, newStatus);
     if (selectedOrder && selectedOrder.orderId === orderId) {
       setSelectedOrder((prev) => ({ ...prev, orderStatus: newStatus }));
     }
+  };
+
+  const handleShip = async (details) => {
+    const { orderId } = shippingOrder;
+    const changes = await markOrderShipped(orderId, details);
+    setSelectedOrder((prev) => (prev?.orderId === orderId ? { ...prev, ...changes } : prev));
+    setShippingOrder(null);
   };
 
   const canCancel = (order) => !['Shipped', 'Delivered', 'Cancelled'].includes(order.orderStatus);
@@ -171,7 +187,7 @@ export default function AdminOrdersPage() {
                       <td className="py-3 px-4 whitespace-nowrap">
                         <select
                           value={ord.orderStatus || 'Processing'}
-                          onChange={(e) => handleStatusChange(ord.orderId, e.target.value)}
+                          onChange={(e) => handleStatusChange(ord, e.target.value)}
                           className={`h-7 text-xs font-semibold px-2 rounded-md border focus:outline-none cursor-pointer ${
                             ord.orderStatus === 'Delivered'
                               ? 'bg-emerald-50 text-emerald-700 border-emerald-200'
@@ -253,7 +269,7 @@ export default function AdminOrdersPage() {
                 <span className="text-stone-600 font-medium text-xs">Update Status:</span>
                 <select
                   value={selectedOrder.orderStatus || 'Processing'}
-                  onChange={(e) => handleStatusChange(selectedOrder.orderId, e.target.value)}
+                  onChange={(e) => handleStatusChange(selectedOrder, e.target.value)}
                   className="h-8 font-semibold text-xs px-2.5 rounded-md border border-stone-300 bg-white focus:outline-none focus:border-[#586c38]"
                 >
                   <option value="Pending">Pending</option>
@@ -266,12 +282,30 @@ export default function AdminOrdersPage() {
               </div>
 
               {canCancel(selectedOrder) && (
+                <div className="flex items-center gap-2">
+                  <button
+                    type="button"
+                    onClick={() => setShippingOrder(selectedOrder)}
+                    className="h-8 px-3 bg-[#2f3e10] hover:bg-[#586c38] text-white border-0 rounded-md font-semibold text-xs cursor-pointer"
+                  >
+                    Mark as Shipped
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => openCancelDialog(selectedOrder)}
+                    className="h-8 px-3 bg-red-50 text-red-600 hover:bg-red-100 border border-red-200 rounded-md font-semibold text-xs cursor-pointer"
+                  >
+                    Cancel Order
+                  </button>
+                </div>
+              )}
+              {selectedOrder.orderStatus === 'Shipped' && (
                 <button
                   type="button"
-                  onClick={() => openCancelDialog(selectedOrder)}
-                  className="h-8 px-3 bg-red-50 text-red-600 hover:bg-red-100 border border-red-200 rounded-md font-semibold text-xs cursor-pointer"
+                  onClick={() => setShippingOrder(selectedOrder)}
+                  className="h-8 px-3 text-[#586c38] bg-[#f9f9eb] hover:bg-[#eef2dc] border border-[#586c38]/25 rounded-md font-semibold text-xs cursor-pointer"
                 >
-                  Cancel Order
+                  {selectedOrder.shipment?.awbNumber ? 'Edit Tracking' : 'Add Tracking'}
                 </button>
               )}
             </div>
@@ -311,6 +345,32 @@ export default function AdminOrdersPage() {
                   <p className="text-stone-500 font-mono text-[11px] m-0 break-all">
                     Gateway ID: {selectedOrder.paymentDetails.razorpayPaymentId || selectedOrder.paymentDetails.razorpay_payment_id}
                   </p>
+                )}
+                {selectedOrder.shipment?.awbNumber && (
+                  <div className="text-stone-600 space-y-1 pt-1">
+                    <p className="m-0 break-words">
+                      <span className="font-semibold text-stone-700">Courier:</span>{' '}
+                      {selectedOrder.shipment.courierName}
+                    </p>
+                    <p className="m-0 break-all">
+                      <span className="font-semibold text-stone-700">AWB:</span>{' '}
+                      {selectedOrder.shipment.awbNumber}
+                    </p>
+                    <p className="m-0">
+                      <span className="font-semibold text-stone-700">Shipped on:</span>{' '}
+                      {formatShippingDate(selectedOrder.shipment.shippedAt)}
+                    </p>
+                    {getTrackingUrl(selectedOrder.shipment) && (
+                      <a
+                        href={getTrackingUrl(selectedOrder.shipment)}
+                        target="_blank"
+                        rel="noopener noreferrer"
+                        className="text-[#586c38] font-semibold underline"
+                      >
+                        Track Order
+                      </a>
+                    )}
+                  </div>
                 )}
                 {selectedOrder.cancellationReason && (
                   <p className="text-red-600 font-medium m-0 mt-1 text-xs">
@@ -424,6 +484,15 @@ export default function AdminOrdersPage() {
             </div>
           </div>
         </div>
+      )}
+
+      {/* Courier details for shipping an order */}
+      {shippingOrder && (
+        <ShipOrderDialog
+          order={shippingOrder}
+          onSave={handleShip}
+          onClose={() => setShippingOrder(null)}
+        />
       )}
 
       {/* Cancellation Confirmation Dialog */}

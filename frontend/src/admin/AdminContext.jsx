@@ -362,6 +362,15 @@ export function AdminProvider({ children }) {
     }
   };
 
+  // Marks an order as shipped with its courier details, or corrects those details
+  const markOrderShipped = async (orderId, details) => {
+    const { orderStatus, shipment } = await adminService.markOrderShipped(orderId, details);
+    setOrders((prev) =>
+      prev.map((o) => (o.orderId === orderId ? { ...o, orderStatus, shipment } : o))
+    );
+    return { orderStatus, shipment };
+  };
+
   // Order cancellation
   const cancelOrder = async (orderId, reason = 'Cancelled by administrator') => {
     try {
@@ -434,6 +443,7 @@ export function AdminProvider({ children }) {
         orders,
         loadingOrders,
         updateOrderStatus,
+        markOrderShipped,
         loadOrders,
         customers,
         loadingCustomers,

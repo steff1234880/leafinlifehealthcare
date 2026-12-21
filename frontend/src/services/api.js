@@ -456,6 +456,15 @@ export const adminService = {
     return data.order || data;
   },
 
+  // shipment: { courierName, awbNumber, shippingDate }
+  markOrderShipped: async (orderId, shipment) => {
+    const { data } = await apiClient.patch(`/orders/admin/${orderId}/status`, {
+      status: 'Shipped',
+      shipment,
+    });
+    return data.order;
+  },
+
   // Cash on Delivery setting
   getCodSetting: async () => {
     const { data } = await apiClient.get('/admin/settings/cod');

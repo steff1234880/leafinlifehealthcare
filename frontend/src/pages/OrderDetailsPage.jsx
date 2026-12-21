@@ -5,6 +5,7 @@ import { orderService } from '../services/api';
 import { useAuth } from '../context/AuthContext';
 import { getProductImageUrl } from '../utils/imageUtils';
 import { getPaymentStatusLabel } from '../utils/orderStatus';
+import { formatShippingDate, getTrackingUrl } from '../utils/shipment';
 
 const ORDER_STEPS = [
   { key: 'Pending', label: 'Order Placed', desc: 'Order received & confirmed' },
@@ -172,6 +173,10 @@ export default function OrderDetailsPage() {
   const discountCode = order.pricing?.discountCode || order.discountCode;
   const paymentStatus = getPaymentStatusLabel(order);
   const isCancelled = (order.orderStatus || order.status) === 'Cancelled';
+  // Shown once the order has been handed over to the courier
+  const shipment =
+    ['Shipped', 'Delivered'].includes(order.orderStatus) && order.shipment?.awbNumber ? order.shipment : null;
+  const trackingUrl = getTrackingUrl(shipment);
 
   return (
     <div className="account-scope min-h-screen bg-[#fafafa] py-10 px-4 sm:px-6 lg:px-8 font-sans">
@@ -322,6 +327,34 @@ export default function OrderDetailsPage() {
                     })}
                   </div>
                 </div>
+
+                {shipment && (
+                  <div className="mt-6 pt-5 border-t border-stone-200 flex flex-col sm:flex-row sm:items-center justify-between gap-4 text-sm">
+                    <div className="space-y-1 text-stone-600 min-w-0">
+                      <p className="break-words">
+                        <span className="font-medium text-stone-800">Courier:</span> {shipment.courierName}
+                      </p>
+                      <p className="break-all">
+                        <span className="font-medium text-stone-800">AWB / Tracking Number:</span>{' '}
+                        {shipment.awbNumber}
+                      </p>
+                      <p>
+                        <span className="font-medium text-stone-800">Shipped on:</span>{' '}
+                        {formatShippingDate(shipment.shippedAt)}
+                      </p>
+                    </div>
+                    {trackingUrl && (
+                      <a
+                        href={trackingUrl}
+                        target="_blank"
+                        rel="noopener noreferrer"
+                        className="inline-block text-center px-6 py-2.5 bg-[#2f3e10] hover:bg-[#586c38] text-white text-xs uppercase tracking-wider font-semibold rounded transition shrink-0"
+                      >
+                        Track Order
+                      </a>
+                    )}
+                  </div>
+                )}
               </div>
             )}
 
@@ -596,7 +629,7 @@ export default function OrderDetailsPage() {
                 )}
                 <p className="text-stone-600 mt-2 text-xs">
                   <span className="font-medium text-stone-800">Shipping Courier:</span>{' '}
-                  {order.shippingMethod || 'Kerala Ayurvedic Standard Express'}
+                  {shipment?.courierName || order.shippingMethod || 'Kerala Ayurvedic Standard Express'}
                 </p>
               </div>
             </div>

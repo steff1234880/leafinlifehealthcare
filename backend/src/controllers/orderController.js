@@ -10,6 +10,7 @@ import { productStore } from '../models/ProductStore.js';
 import { cartStore } from '../models/CartStore.js';
 import { notifyOrderConfirmed } from '../services/orderNotifications.js';
 import { isCodEnabled, COD_DISABLED_MESSAGE } from './codSettingController.js';
+import { readShipment } from '../utils/shipment.js';
 
 const isDbConnected = () => mongoose.connection.readyState === 1;
 
@@ -591,7 +592,7 @@ export async function getAllOrdersAdmin(req, res, next) {
 export async function updateOrderStatusAdmin(req, res, next) {
   try {
     const { orderId } = req.params;
-    const { status, reason } = req.body;
+    const { status, reason, shipment } = req.body;
 
     const validStatuses = ['Pending', 'Confirmed', 'Processing', 'Shipped', 'Delivered', 'Cancelled'];
     if (!status || !validStatuses.includes(status)) {
@@ -615,6 +616,12 @@ export async function updateOrderStatusAdmin(req, res, next) {
           success: false,
           message: `Order not found with ID ${orderId}`,
         });
+      }
+
+      if (status === 'Shipped') {
+        const { error, value } = readShipment(shipment, order.shipment);
+        if (error) return res.status(400).json({ success: false, message: error });
+        order.shipment = value;
       }
 
       const previousStatus = order.orderStatus;
@@ -647,6 +654,12 @@ export async function updateOrderStatusAdmin(req, res, next) {
         success: false,
         message: `Order not found with ID ${orderId}`,
       });
+    }
+
+    if (status === 'Shipped') {
+      const { error, value } = readShipment(shipment, order.shipment);
+      if (error) return res.status(400).json({ success: false, message: error });
+      order.shipment = value;
     }
 
     const previousStatus = order.orderStatus;
