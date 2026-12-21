@@ -39,6 +39,7 @@ import AdminCustomersPage from './admin/pages/AdminCustomersPage';
 import AdminInventoryPage from './admin/pages/AdminInventoryPage';
 import AdminReportsPage from './admin/pages/AdminReportsPage';
 import AdminSettingsPage from './admin/pages/AdminSettingsPage';
+import AdminBlogsPage from './admin/pages/AdminBlogsPage';
 
 function StoreLayout() {
   const location = useLocation();
@@ -101,6 +102,7 @@ function StoreLayout() {
             <Route path="customers" element={<AdminCustomersPage />} />
             <Route path="inventory" element={<AdminInventoryPage />} />
             <Route path="reports" element={<AdminReportsPage />} />
+            <Route path="blogs" element={<AdminBlogsPage />} />
             <Route path="settings" element={<AdminSettingsPage />} />
           </Route>
 

@@ -19,9 +19,8 @@ import {
   specificationData,
   richTextData,
   initialVideoReels,
-  initialBlogs,
 } from '../data/homeData';
-import { contentService, productService } from '../services/api';
+import { blogService, contentService, productService } from '../services/api';
 
 export default function HomePage() {
   const [products, setProducts] = useState(initialProducts);
@@ -34,7 +33,7 @@ export default function HomePage() {
     specification: specificationData,
     richText: richTextData,
     videoReels: initialVideoReels,
-    blogs: initialBlogs,
+    blogs: [],
   });
 
   useEffect(() => {
@@ -49,6 +48,12 @@ export default function HomePage() {
         setHomeContent((prev) => ({ ...prev, ...res }));
       }
     });
+    blogService
+      .getArticles(3)
+      .then((blogs) => {
+        if (isMounted) setHomeContent((prev) => ({ ...prev, blogs }));
+      })
+      .catch(() => {}); // without articles the section stays hidden
     return () => {
       isMounted = false;
     };

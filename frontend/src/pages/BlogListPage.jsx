@@ -1,29 +1,27 @@
 import React, { useEffect, useState } from 'react';
 import { Link } from 'react-router-dom';
-import { blogArticles } from '../data/blogData';
-import { contentService } from '../services/api';
+import { blogService } from '../services/api';
 
 export default function BlogListPage() {
-  const [blogs, setBlogs] = useState(blogArticles);
-  const [loading, setLoading] = useState(true);
+  const [blogs, setBlogs] = useState([]);
+  const [status, setStatus] = useState('loading'); // loading | ready | error
 
   useEffect(() => {
     window.scrollTo(0, 0);
-    // Fetch home content if blogs are provided via service
-    const loadBlogs = async () => {
-      try {
-        const data = await contentService.getHomeContent();
-        if (data && data.blogs && data.blogs.length > 0) {
-          // Merge rich details if needed, default to blogArticles
-          setBlogs(blogArticles);
-        }
-      } catch (err) {
-        setBlogs(blogArticles);
-      } finally {
-        setLoading(false);
-      }
+    let isMounted = true;
+    blogService
+      .getArticles()
+      .then((articles) => {
+        if (!isMounted) return;
+        setBlogs(articles);
+        setStatus('ready');
+      })
+      .catch(() => {
+        if (isMounted) setStatus('error');
+      });
+    return () => {
+      isMounted = false;
     };
-    loadBlogs();
   }, []);
 
   return (
@@ -88,6 +86,14 @@ export default function BlogListPage() {
               Trusted Wellness Insights & Herbal Guides
             </h2>
           </div>
+
+          {blogs.length === 0 && (
+            <p role="status" className="text-center font-body text-[1.5rem] text-black/60 m-0">
+              {status === 'loading' && 'Loading articles...'}
+              {status === 'ready' && 'New articles are coming soon.'}
+              {status === 'error' && 'Articles could not be loaded. Please try again shortly.'}
+            </p>
+          )}
 
           {/* Grid Layout (3-columns on desktop, 1-column on mobile) */}
           <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-x-[30px] gap-y-[45px]">

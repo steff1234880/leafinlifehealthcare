@@ -883,39 +883,6 @@ export const initialVideoReels = [
   },
 ];
 
-export const initialBlogs = [
-  {
-    _id: 'blog-1',
-    title: 'Ayurvedic Medicine Manufacturers in Kerala: Pre...',
-    fullTitle: 'Ayurvedic Medicine Manufacturers in Kerala: Preserving Herbal Knowledge for a Healthier Lifestyle',
-    slug: 'ayurvedic-medicine-manufacturers-in-kerala-preserving-herbal-knowledge-for-a-healthier-lifestyle',
-    url: '/blogs/news/ayurvedic-medicine-manufacturers-in-kerala-preserving-herbal-knowledge-for-a-healthier-lifestyle',
-    author: 'info .leafinlife',
-    date: '10 Nov 2026',
-    image: '/assets/images/blog-1.webp',
-  },
-  {
-    _id: 'blog-2',
-    title: 'Best Oil for Joint Pain: A Natural Approach to ...',
-    fullTitle: 'Best Oil for Joint Pain: A Natural Approach to Everyday Comfort',
-    slug: 'best-oil-for-joint-pain-a-natural-approach-to-everyday-comfort',
-    url: '/blogs/news/best-oil-for-joint-pain-a-natural-approach-to-everyday-comfort',
-    author: 'info .leafinlife',
-    date: '21 Sep 2026',
-    image: '/assets/images/blog-2.jpg',
-  },
-  {
-    _id: 'blog-3',
-    title: 'Migraine Headache: Natural Wellness Support wit...',
-    fullTitle: 'Migraine Headache: Natural Wellness Support with Bashpika Thulasi',
-    slug: 'migraine-headache-natural-wellness-support-with-bashpika-thulasi',
-    url: '/blogs/news/migraine-headache-natural-wellness-support-with-bashpika-thulasi',
-    author: 'info .leafinlife',
-    date: '09 Sep 2026',
-    image: '/assets/images/blog-3.jpg',
-  },
-];
-
 export const footerData = {
   logo: '/assets/images/logo-footer.webp',
   description:

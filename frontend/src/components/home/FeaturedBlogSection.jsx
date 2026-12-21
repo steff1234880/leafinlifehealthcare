@@ -1,8 +1,9 @@
 import React from 'react';
 import { Link } from 'react-router-dom';
-import { initialBlogs } from '../../data/homeData';
 
-export default function FeaturedBlogSection({ blogs = initialBlogs }) {
+export default function FeaturedBlogSection({ blogs }) {
+  if (blogs.length === 0) return null;
+
   return (
     <section className="bg-white relative z-[1] pt-[20px] pb-[14px] sm:pt-[30px] sm:pb-[21px] md:pt-[40px] md:pb-[28px]">
       <div className="page-width">

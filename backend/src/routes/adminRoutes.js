@@ -9,6 +9,7 @@ import {
   getSalesReport,
 } from '../controllers/dashboardController.js';
 import { getCodStatus, updateCodStatus } from '../controllers/codSettingController.js';
+import { adminBlogRoutes } from './blogRoutes.js';
 import { requireAuth, requireAdmin } from '../middleware/auth.js';
 
 const router = express.Router();
@@ -28,6 +29,9 @@ router.patch('/customers/:id/status', updateCustomerStatus);
 // Cash on Delivery setting
 router.get('/settings/cod', getCodStatus);
 router.put('/settings/cod', updateCodStatus);
+
+// Blog management
+router.use('/blogs', adminBlogRoutes);
 
 export default router;
 

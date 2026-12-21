@@ -7,6 +7,7 @@ import { fileURLToPath } from 'url';
 import { UPLOADS_DIR } from './config/paths.js';
 import { connectDB, getDbConnectionStatus } from './config/db.js';
 import { seedAdminUser } from './config/seedAdmin.js';
+import { seedBlogPosts } from './config/seedBlog.js';
 import { resumeMissedOrderNotifications } from './services/orderNotifications.js';
 import { startPaymentReconciliation } from './controllers/paymentController.js';
 import paymentRoutes from './routes/paymentRoutes.js';
@@ -17,6 +18,8 @@ import cartRoutes from './routes/cartRoutes.js';
 import wishlistRoutes from './routes/wishlistRoutes.js';
 import orderRoutes from './routes/orderRoutes.js';
 import adminRoutes from './routes/adminRoutes.js';
+import blogRoutes from './routes/blogRoutes.js';
+import { serveBlogPage } from './controllers/blogController.js';
 import { notFoundHandler, errorHandler } from './middleware/errorHandler.js';
 
 // Load environment variables
@@ -55,6 +58,7 @@ async function connectWithRetry() {
   if (connected || !IS_PRODUCTION) {
     seedAdminUser();
     if (connected) {
+      seedBlogPosts();
       resumeMissedOrderNotifications();
       startPaymentReconciliation();
     }
@@ -146,6 +150,7 @@ app.use('/api/payment', paymentRoutes);
 app.use('/api/auth', authRoutes);
 app.use('/api/products', productRoutes);
 app.use('/api/categories', categoryRoutes);
+app.use('/api/blogs', blogRoutes);
 app.use('/api/cart', cartRoutes);
 app.use('/api/wishlist', wishlistRoutes);
 app.use('/api/orders', orderRoutes);
@@ -177,6 +182,9 @@ app.get('/api', apiIndexHandler);
 if (serveFrontend) {
   // Serve the React production build (hashed assets, images, favicon, etc.)
   app.use(express.static(FRONTEND_DIST, { index: false }));
+
+  // Blog articles: same page, with the article's own title and description for search engines
+  app.get('/blogs/news/:slug', serveBlogPage(FRONTEND_INDEX));
 
   // SPA fallback: any other GET route that is not an API or uploads path returns index.html
   app.get(/^\/(?!api(?:\/|$)|uploads(?:\/|$)).*/, (req, res) => {

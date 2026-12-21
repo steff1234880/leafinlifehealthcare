@@ -3,10 +3,10 @@
 
 import apiClient from './apiClient';
 import { getProductImageUrl } from '../utils/imageUtils';
+import { formatBlogDate } from '../utils/blogDate';
 import {
   initialProducts,
   initialTestimonials,
-  initialBlogs,
   initialVideoReels,
   heroData,
   bentoData,
@@ -175,12 +175,39 @@ export const contentService = {
       specification: specificationData,
       richText: richTextData,
       videoReels: initialVideoReels,
-      blogs: initialBlogs,
     };
   },
 
   subscribeNewsletter: async (email) => {
     return { success: true, message: 'Thank you for subscribing to Leaf In Life updates!' };
+  },
+};
+
+// Blog fields in the form the public Blog section shows them
+function toBlogArticle(post) {
+  return {
+    ...post,
+    fullTitle: post.title,
+    title: post.title.length > 50 ? `${post.title.slice(0, 47)}...` : post.title,
+    url: `/blogs/news/${post.slug}`,
+    image: getProductImageUrl(post.image),
+    date: formatBlogDate(post.publishedAt),
+  };
+}
+
+/**
+ * 2.5. Published Blog Articles
+ */
+export const blogService = {
+  // Newest first; pass a limit to get only the latest ones
+  getArticles: async (limit) => {
+    const { data } = await apiClient.get('/blogs', { params: { limit } });
+    return data.posts.map(toBlogArticle);
+  },
+
+  getArticle: async (slug) => {
+    const { data } = await apiClient.get(`/blogs/${encodeURIComponent(slug)}`);
+    return { article: toBlogArticle(data.post), related: data.related.map(toBlogArticle) };
   },
 };
 
@@ -438,6 +465,39 @@ export const adminService = {
   updateCodSetting: async (enabled) => {
     const { data } = await apiClient.put('/admin/settings/cod', { enabled });
     return data.enabled === true;
+  },
+
+  // Blog Management
+  getBlogPosts: async () => {
+    const { data } = await apiClient.get('/admin/blogs');
+    return data.posts;
+  },
+
+  getBlogPost: async (id) => {
+    const { data } = await apiClient.get(`/admin/blogs/${id}`);
+    return data.post;
+  },
+
+  // Creates a new post when there is no id
+  saveBlogPost: async (id, formData) => {
+    const { data } = await apiClient({
+      method: id ? 'put' : 'post',
+      url: id ? `/admin/blogs/${id}` : '/admin/blogs',
+      data: formData,
+      headers: { 'Content-Type': 'multipart/form-data' },
+      timeout: 60000, // sending an image can take a while on a slow connection
+    });
+    return data.post;
+  },
+
+  updateBlogStatus: async (id, status) => {
+    const { data } = await apiClient.patch(`/admin/blogs/${id}/status`, { status });
+    return data.post;
+  },
+
+  deleteBlogPost: async (id) => {
+    const { data } = await apiClient.delete(`/admin/blogs/${id}`);
+    return data;
   },
 
   // Image Upload
