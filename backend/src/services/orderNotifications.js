@@ -58,7 +58,7 @@ export function buildOrderDetails(order) {
     paymentMethod: isCod ? 'Cash on Delivery (COD)' : 'Online (Razorpay)',
     paymentStatus: PAYMENT_STATUS_LABELS[order.paymentStatus] || clean(order.paymentStatus) || '-',
     address:
-      [addr.address, addr.apartment, addr.city, addr.state, addr.pincode, addr.country]
+      [addr.address, addr.apartment, addr.postOffice, addr.district, addr.city, addr.state, addr.pincode, addr.country]
         .map(clean)
         .filter(Boolean)
         .join(', ') || '-',

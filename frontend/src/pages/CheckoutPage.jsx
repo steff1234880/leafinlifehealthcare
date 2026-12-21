@@ -88,6 +88,8 @@ export default function CheckoutPage() {
     lastName: '',
     address: '',
     apartment: '',
+    postOffice: '',
+    district: '',
     city: '',
     state: 'Kerala',
     pincode: '',
@@ -277,7 +279,19 @@ export default function CheckoutPage() {
       errs.shipping_lastName = 'Enter a last name';
     }
     if (!shippingAddress.address.trim()) {
-      errs.shipping_address = 'Enter an address';
+      errs.shipping_address = 'Enter your living place / house name';
+    } else if (!/[\p{L}\d]/u.test(shippingAddress.address)) {
+      errs.shipping_address = 'Enter a valid living place / house name';
+    }
+    if (!shippingAddress.postOffice.trim()) {
+      errs.shipping_postOffice = 'Enter your post office';
+    } else if (!/\p{L}/u.test(shippingAddress.postOffice)) {
+      errs.shipping_postOffice = 'Enter a valid post office name';
+    }
+    if (!shippingAddress.district.trim()) {
+      errs.shipping_district = 'Enter your district';
+    } else if (!/\p{L}/u.test(shippingAddress.district)) {
+      errs.shipping_district = 'Enter a valid district name';
     }
     if (!shippingAddress.city.trim()) {
       errs.shipping_city = 'Enter a city';
@@ -318,7 +332,7 @@ export default function CheckoutPage() {
     }
 
     setErrors(errs);
-    return Object.keys(errs).length === 0;
+    return errs;
   };
 
   // Razorpay SDK Script dynamic loader
@@ -380,8 +394,12 @@ export default function CheckoutPage() {
       return;
     }
 
-    if (!validateForm()) {
-      window.scrollTo({ top: 120, behavior: 'smooth' });
+    // Errors are named after their fields (billing fields have no id); show the first one
+    const errs = validateForm();
+    if (Object.keys(errs).length > 0) {
+      const firstInvalid = [...e.currentTarget.elements].find((el) => errs[el.id || `billing_${el.name}`]);
+      firstInvalid?.focus({ preventScroll: true });
+      firstInvalid?.scrollIntoView({ block: 'center', behavior: 'smooth' });
       return;
     }
 
@@ -416,6 +434,8 @@ export default function CheckoutPage() {
             email: contactInfo.emailOrPhone.includes('@') ? contactInfo.emailOrPhone : (user?.email || 'customer@leafinlifehealthcare.com'),
             address: shippingAddress.address,
             apartment: shippingAddress.apartment || '',
+            postOffice: shippingAddress.postOffice.trim(),
+            district: shippingAddress.district.trim(),
             city: shippingAddress.city,
             state: shippingAddress.state,
             pincode: shippingAddress.pincode,
@@ -493,6 +513,8 @@ export default function CheckoutPage() {
           email: contactInfo.emailOrPhone.includes('@') ? contactInfo.emailOrPhone : (user?.email || 'customer@leafinlifehealthcare.com'),
           address: shippingAddress.address,
           apartment: shippingAddress.apartment || '',
+          postOffice: shippingAddress.postOffice.trim(),
+          district: shippingAddress.district.trim(),
           city: shippingAddress.city,
           state: shippingAddress.state,
           pincode: shippingAddress.pincode,
@@ -887,7 +909,7 @@ export default function CheckoutPage() {
                   {/* Address */}
                   <div>
                     <label htmlFor="shipping_address" className="block text-sm font-medium text-stone-800 mb-1.5">
-                      Address (House no, Building name, Street) *
+                      Living Place / House Name *
                     </label>
                     <input
                       type="text"
@@ -919,6 +941,48 @@ export default function CheckoutPage() {
                       placeholder="e.g. Near City Hospital"
                       className="w-full h-[46px] px-3.5 py-2.5 text-[15px] placeholder:text-[15px] rounded-md border border-stone-400 focus:outline-none focus:ring-1 focus:ring-[#586c38] focus:border-[#586c38]"
                     />
+                  </div>
+
+                  {/* Post Office & District */}
+                  <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
+                    <div>
+                      <label htmlFor="shipping_postOffice" className="block text-sm font-medium text-stone-800 mb-1.5">
+                        Post Office *
+                      </label>
+                      <input
+                        type="text"
+                        id="shipping_postOffice"
+                        name="postOffice"
+                        value={shippingAddress.postOffice}
+                        onChange={handleShippingChange}
+                        placeholder="e.g. Edappally"
+                        className={`w-full h-[46px] px-3.5 py-2.5 text-[15px] placeholder:text-[15px] rounded-md border ${
+                          errors.shipping_postOffice ? 'border-red-500 bg-red-50/20' : 'border-stone-400'
+                        } focus:outline-none focus:ring-1 focus:ring-[#586c38] focus:border-[#586c38]`}
+                      />
+                      {errors.shipping_postOffice && (
+                        <p className="text-red-500 text-xs mt-1">{errors.shipping_postOffice}</p>
+                      )}
+                    </div>
+                    <div>
+                      <label htmlFor="shipping_district" className="block text-sm font-medium text-stone-800 mb-1.5">
+                        District *
+                      </label>
+                      <input
+                        type="text"
+                        id="shipping_district"
+                        name="district"
+                        value={shippingAddress.district}
+                        onChange={handleShippingChange}
+                        placeholder="e.g. Ernakulam"
+                        className={`w-full h-[46px] px-3.5 py-2.5 text-[15px] placeholder:text-[15px] rounded-md border ${
+                          errors.shipping_district ? 'border-red-500 bg-red-50/20' : 'border-stone-400'
+                        } focus:outline-none focus:ring-1 focus:ring-[#586c38] focus:border-[#586c38]`}
+                      />
+                      {errors.shipping_district && (
+                        <p className="text-red-500 text-xs mt-1">{errors.shipping_district}</p>
+                      )}
+                    </div>
                   </div>
 
                   {/* City, State, PIN code */}
@@ -974,6 +1038,7 @@ export default function CheckoutPage() {
                       </label>
                       <input
                         type="text"
+                        inputMode="numeric"
                         maxLength="6"
                         id="shipping_pincode"
                         name="pincode"

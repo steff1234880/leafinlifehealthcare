@@ -11,6 +11,7 @@ import { cartStore } from '../models/CartStore.js';
 import { notifyOrderConfirmed } from '../services/orderNotifications.js';
 import { isCodEnabled, COD_DISABLED_MESSAGE } from './codSettingController.js';
 import { readShipment } from '../utils/shipment.js';
+import { getAddressError } from '../utils/deliveryAddress.js';
 
 const isDbConnected = () => mongoose.connection.readyState === 1;
 
@@ -217,6 +218,10 @@ export async function createOrder(req, res, next) {
         });
       }
     }
+    const addressError = getAddressError(shippingAddress);
+    if (addressError) {
+      return res.status(400).json({ success: false, message: addressError });
+    }
 
     // Determine cart items (either from active user cart or custom checkout items list)
     let cartItems = [];
@@ -323,6 +328,8 @@ export async function createOrder(req, res, next) {
         phone: shippingAddress.phone.trim(),
         address: shippingAddress.address.trim(),
         apartment: (shippingAddress.apartment || '').trim(),
+        postOffice: String(shippingAddress.postOffice).trim(),
+        district: String(shippingAddress.district).trim(),
         city: shippingAddress.city.trim(),
         state: shippingAddress.state.trim(),
         pincode: shippingAddress.pincode.trim(),

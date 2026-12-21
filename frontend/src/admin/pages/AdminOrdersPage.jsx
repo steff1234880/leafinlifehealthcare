@@ -320,6 +320,11 @@ export default function AdminOrdersPage() {
                   {selectedOrder.shippingAddress?.firstName} {selectedOrder.shippingAddress?.lastName}
                 </p>
                 <p className="text-stone-600 m-0">{selectedOrder.shippingAddress?.address}</p>
+                {(selectedOrder.shippingAddress?.postOffice || selectedOrder.shippingAddress?.district) && (
+                  <p className="text-stone-600 m-0">
+                    {[selectedOrder.shippingAddress.postOffice, selectedOrder.shippingAddress.district].filter(Boolean).join(', ')}
+                  </p>
+                )}
                 <p className="text-stone-600 m-0">
                   {selectedOrder.shippingAddress?.city}, {selectedOrder.shippingAddress?.state} -{' '}
                   {selectedOrder.shippingAddress?.pincode}

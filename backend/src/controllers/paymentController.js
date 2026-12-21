@@ -11,6 +11,7 @@ import { Cart } from '../models/Cart.js';
 import { productStore } from '../models/ProductStore.js';
 import { cartStore } from '../models/CartStore.js';
 import { notifyOrderConfirmed } from '../services/orderNotifications.js';
+import { getAddressError } from '../utils/deliveryAddress.js';
 
 const isDbConnected = () => mongoose.connection.readyState === 1;
 
@@ -423,6 +424,12 @@ export async function createPaymentOrder(req, res) {
       });
     }
 
+    // Check the delivery address before the customer can pay
+    const addressError = targetOrder ? '' : getAddressError(shippingAddress);
+    if (addressError) {
+      return res.status(400).json({ success: false, message: addressError });
+    }
+
     const amountInPaise = Math.round(finalAmount * 100);
     const receiptId = `rcpt_${Date.now()}_${Math.floor(1000 + Math.random() * 9000)}`;
 
@@ -443,6 +450,8 @@ export async function createPaymentOrder(req, res) {
           phone: str(addr.phone),
           address: str(addr.address),
           apartment: str(addr.apartment),
+          postOffice: str(addr.postOffice),
+          district: str(addr.district),
           city: str(addr.city),
           state: str(addr.state),
           pincode: str(addr.pincode),

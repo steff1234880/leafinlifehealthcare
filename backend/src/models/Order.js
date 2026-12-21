@@ -55,6 +55,9 @@ const shippingAddressSchema = new mongoose.Schema(
     phone: { type: String, required: true },
     address: { type: String, required: true },
     apartment: { type: String, default: '' },
+    // Required at checkout; orders placed before these were added do not have them
+    postOffice: { type: String },
+    district: { type: String },
     city: { type: String, required: true },
     state: { type: String, required: true },
     pincode: { type: String, required: true },

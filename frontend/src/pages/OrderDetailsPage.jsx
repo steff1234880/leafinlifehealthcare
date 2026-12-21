@@ -577,6 +577,11 @@ export default function OrderDetailsPage() {
                 {order.shippingAddress?.apartment && (
                   <p className="text-stone-600">{order.shippingAddress.apartment}</p>
                 )}
+                {(order.shippingAddress?.postOffice || order.shippingAddress?.district) && (
+                  <p className="text-stone-600">
+                    {[order.shippingAddress.postOffice, order.shippingAddress.district].filter(Boolean).join(', ')}
+                  </p>
+                )}
                 <p className="text-stone-600">
                   {order.shippingAddress?.city}, {order.shippingAddress?.state} -{' '}
                   {order.shippingAddress?.pincode}
