@@ -17,9 +17,13 @@ export default function AdminOrdersPage() {
   const [cancelError, setCancelError] = useState('');
   const [shippingOrder, setShippingOrder] = useState(null);
 
+  // AWB numbers are saved without spaces and in capitals, so the search is compared the same way
+  const awbQuery = searchQuery.replace(/\s+/g, '').toUpperCase();
+
   const filteredOrders = orders.filter((o) => {
     const matchesStatus = filterStatus === 'all' || (o.orderStatus || 'Processing') === filterStatus;
     const matchesSearch =
+      (awbQuery !== '' && o.shipment?.awbNumber === awbQuery) ||
       o.orderId.toLowerCase().includes(searchQuery.toLowerCase()) ||
       o.customer?.emailOrPhone?.toLowerCase().includes(searchQuery.toLowerCase()) ||
       o.shippingAddress?.firstName?.toLowerCase().includes(searchQuery.toLowerCase()) ||
@@ -98,7 +102,7 @@ export default function AdminOrdersPage() {
         <div className="relative w-full sm:w-72">
           <input
             type="text"
-            placeholder="Search by Order ID, customer or phone..."
+            placeholder="Search by Order ID, customer, phone or AWB..."
             value={searchQuery}
             onChange={(e) => setSearchQuery(e.target.value)}
             className="admin-input w-full pl-9 pr-3"
