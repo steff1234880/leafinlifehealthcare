@@ -31,6 +31,8 @@ export function AdminProvider({ children }) {
   const [dashboardStats, setDashboardStats] = useState(null);
   const [loadingDashboard, setLoadingDashboard] = useState(true);
 
+  const [newEnquiryCount, setNewEnquiryCount] = useState(0);
+
   // Load products from backend
   const loadProducts = async () => {
     setLoadingProducts(true);
@@ -145,6 +147,15 @@ export function AdminProvider({ children }) {
       console.error('Failed to load dashboard statistics:', err);
     } finally {
       setLoadingDashboard(false);
+    }
+  };
+
+  // Number of new customer enquiries, shown in the menu
+  const loadNewEnquiryCount = async () => {
+    try {
+      setNewEnquiryCount(await adminService.getNewEnquiryCount());
+    } catch (err) {
+      console.error('Failed to load the number of new enquiries:', err);
     }
   };
 
@@ -451,6 +462,8 @@ export function AdminProvider({ children }) {
         dashboardStats,
         loadingDashboard,
         loadDashboardStats,
+        newEnquiryCount,
+        loadNewEnquiryCount,
         uploadProductImage,
       }}
     >

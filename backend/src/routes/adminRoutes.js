@@ -10,6 +10,7 @@ import {
 } from '../controllers/dashboardController.js';
 import { getCodStatus, updateCodStatus } from '../controllers/codSettingController.js';
 import { adminBlogRoutes } from './blogRoutes.js';
+import { adminEnquiryRoutes } from './contactRoutes.js';
 import { requireAuth, requireAdmin } from '../middleware/auth.js';
 
 const router = express.Router();
@@ -32,6 +33,9 @@ router.put('/settings/cod', updateCodStatus);
 
 // Blog management
 router.use('/blogs', adminBlogRoutes);
+
+// Customer enquiries from the Contact Us page
+router.use('/enquiries', adminEnquiryRoutes);
 
 export default router;
 

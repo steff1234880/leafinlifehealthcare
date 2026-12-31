@@ -9,6 +9,7 @@ import { connectDB, getDbConnectionStatus } from './config/db.js';
 import { seedAdminUser } from './config/seedAdmin.js';
 import { seedBlogPosts } from './config/seedBlog.js';
 import { resumeMissedOrderNotifications } from './services/orderNotifications.js';
+import { resumeContactEmails } from './services/contactEmail.js';
 import { startPaymentReconciliation } from './controllers/paymentController.js';
 import paymentRoutes from './routes/paymentRoutes.js';
 import authRoutes from './routes/authRoutes.js';
@@ -19,6 +20,7 @@ import wishlistRoutes from './routes/wishlistRoutes.js';
 import orderRoutes from './routes/orderRoutes.js';
 import adminRoutes from './routes/adminRoutes.js';
 import blogRoutes from './routes/blogRoutes.js';
+import contactRoutes from './routes/contactRoutes.js';
 import { serveBlogPage } from './controllers/blogController.js';
 import { notFoundHandler, errorHandler } from './middleware/errorHandler.js';
 
@@ -60,6 +62,7 @@ async function connectWithRetry() {
     if (connected) {
       seedBlogPosts();
       resumeMissedOrderNotifications();
+      resumeContactEmails();
       startPaymentReconciliation();
     }
     return;
@@ -151,6 +154,7 @@ app.use('/api/auth', authRoutes);
 app.use('/api/products', productRoutes);
 app.use('/api/categories', categoryRoutes);
 app.use('/api/blogs', blogRoutes);
+app.use('/api/contact', contactRoutes);
 app.use('/api/cart', cartRoutes);
 app.use('/api/wishlist', wishlistRoutes);
 app.use('/api/orders', orderRoutes);

@@ -1,10 +1,19 @@
-import React from 'react';
+import React, { useEffect } from 'react';
 import { NavLink, Link, useNavigate } from 'react-router-dom';
 import { useAdmin } from '../AdminContext';
 
 export default function AdminSidebar({ isMobileOpen, setIsMobileOpen }) {
-  const { adminLogout } = useAdmin();
+  const { adminLogout, newEnquiryCount, loadNewEnquiryCount } = useAdmin();
   const navigate = useNavigate();
+
+  // Keep the number of new enquiries current while the admin panel is open
+  useEffect(() => {
+    loadNewEnquiryCount();
+    const timer = setInterval(() => {
+      if (!document.hidden) loadNewEnquiryCount();
+    }, 60000);
+    return () => clearInterval(timer);
+  }, []);
 
   const navLinks = [
     {
@@ -59,6 +68,16 @@ export default function AdminSidebar({ isMobileOpen, setIsMobileOpen }) {
       icon: (
         <svg className="w-[17px] h-[17px] mr-2.5 shrink-0" fill="none" stroke="currentColor" viewBox="0 0 24 24">
           <path strokeLinecap="round" strokeLinejoin="round" strokeWidth="1.8" d="M12 4.354a4 4 0 110 5.292M15 21H3v-1a6 6 0 0112 0v1zm0 0h6v-1a6 6 0 00-9-5.197M13 7a4 4 0 11-8 0 4 4 0 018 0z" />
+        </svg>
+      ),
+    },
+    {
+      to: '/admin/enquiries',
+      label: 'Customer Enquiries',
+      badge: newEnquiryCount,
+      icon: (
+        <svg className="w-[17px] h-[17px] mr-2.5 shrink-0" fill="none" stroke="currentColor" viewBox="0 0 24 24">
+          <path strokeLinecap="round" strokeLinejoin="round" strokeWidth="1.8" d="M3 8l7.89 5.26a2 2 0 002.22 0L21 8M5 19h14a2 2 0 002-2V7a2 2 0 00-2-2H5a2 2 0 00-2 2v10a2 2 0 002 2z" />
         </svg>
       ),
     },
@@ -157,6 +176,14 @@ export default function AdminSidebar({ isMobileOpen, setIsMobileOpen }) {
             >
               {link.icon}
               <span className="truncate">{link.label}</span>
+              {link.badge > 0 && (
+                <span
+                  className="ml-auto min-w-[20px] h-5 px-1.5 rounded-full bg-red-600 text-white text-[11px] font-semibold inline-flex items-center justify-center shrink-0"
+                  aria-label={`${link.badge} new`}
+                >
+                  {link.badge > 99 ? '99+' : link.badge}
+                </span>
+              )}
             </NavLink>
           ))}
         </nav>

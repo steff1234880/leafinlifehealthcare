@@ -476,6 +476,27 @@ export const adminService = {
     return data.enabled === true;
   },
 
+  // Customer Enquiries
+  getEnquiries: async (params) => {
+    const { data } = await apiClient.get('/admin/enquiries', { params });
+    return data;
+  },
+
+  getNewEnquiryCount: async () => {
+    const { data } = await apiClient.get('/admin/enquiries/new-count');
+    return data.count;
+  },
+
+  getEnquiry: async (id) => {
+    const { data } = await apiClient.get(`/admin/enquiries/${id}`);
+    return data.enquiry;
+  },
+
+  updateEnquiryStatus: async (id, status) => {
+    const { data } = await apiClient.patch(`/admin/enquiries/${id}/status`, { status });
+    return data.enquiry;
+  },
+
   // Blog Management
   getBlogPosts: async () => {
     const { data } = await apiClient.get('/admin/blogs');

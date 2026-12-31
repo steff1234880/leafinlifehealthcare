@@ -23,6 +23,7 @@ import AccountPage from './pages/AccountPage';
 import MyOrdersPage from './pages/MyOrdersPage';
 import OrderDetailsPage from './pages/OrderDetailsPage';
 import AboutUsPage from './pages/AboutUsPage';
+import ContactPage from './pages/ContactPage';
 import BlogListPage from './pages/BlogListPage';
 import BlogDetailsPage from './pages/BlogDetailsPage';
 import WishlistPage from './pages/WishlistPage';
@@ -40,6 +41,7 @@ import AdminInventoryPage from './admin/pages/AdminInventoryPage';
 import AdminReportsPage from './admin/pages/AdminReportsPage';
 import AdminSettingsPage from './admin/pages/AdminSettingsPage';
 import AdminBlogsPage from './admin/pages/AdminBlogsPage';
+import AdminEnquiriesPage from './admin/pages/AdminEnquiriesPage';
 
 function StoreLayout() {
   const location = useLocation();
@@ -72,7 +74,7 @@ function StoreLayout() {
           <Route path="/blogs/news/:slug" element={<BlogDetailsPage />} />
           <Route path="/blogs" element={<BlogListPage />} />
           <Route path="/blog" element={<BlogListPage />} />
-          <Route path="/pages/contact" element={<PlaceholderPage title="Contact Us" />} />
+          <Route path="/pages/contact" element={<ContactPage />} />
           <Route path="/pages/wishlist" element={<WishlistPage />} />
           <Route path="/account/wishlist" element={<WishlistPage />} />
           <Route path="/cart" element={<CartPage />} />
@@ -102,6 +104,7 @@ function StoreLayout() {
             <Route path="customers" element={<AdminCustomersPage />} />
             <Route path="inventory" element={<AdminInventoryPage />} />
             <Route path="reports" element={<AdminReportsPage />} />
+            <Route path="enquiries" element={<AdminEnquiriesPage />} />
             <Route path="blogs" element={<AdminBlogsPage />} />
             <Route path="settings" element={<AdminSettingsPage />} />
           </Route>
