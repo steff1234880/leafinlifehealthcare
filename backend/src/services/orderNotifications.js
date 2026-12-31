@@ -4,9 +4,11 @@ import { Order } from '../models/Order.js';
 import { OrderNotification, NotificationActivation } from '../models/OrderNotification.js';
 
 /**
- * Owner alerts (email + WhatsApp) for confirmed orders.
+ * Messages about confirmed orders: owner alerts (email + WhatsApp) and the
+ * customer's WhatsApp order confirmation (UrbanChat).
  *
- * - Off unless ORDER_NOTIFICATIONS_ENABLED=true.
+ * - Owner alerts are off unless ORDER_NOTIFICATIONS_ENABLED=true.
+ * - The customer confirmation is on when URBANCHAT_ACCESS_TOKEN is set.
  * - Only for orders confirmed after a channel was switched on, never older ones.
  * - Runs in the background and never throws to the caller, so it cannot delay or
  *   break order creation or payment confirmation.
@@ -20,6 +22,9 @@ const SEND_TIMEOUT_MS = 15_000;
 const STALE_SENDING_MS = 5 * 60_000;
 const RESUME_WINDOW_MS = 24 * 60 * 60_000;
 const RESUME_LIMIT = 100;
+
+const URBANCHAT_URL = 'https://bot.urbanchat.in/api/contacts';
+const URBANCHAT_FLOW_ID = '1798624284982';
 
 const env = (name, fallback = '') => String(process.env[name] || '').trim() || fallback;
 const isEnabled = () => env('ORDER_NOTIFICATIONS_ENABLED').toLowerCase() === 'true';
@@ -129,6 +134,58 @@ export function buildWhatsAppParameters(order) {
   ];
 }
 
+// The custom field names must match the ones in UrbanChat exactly
+// Required structure: backend/urbanchat-order-confirmation.json
+export function buildUrbanChatContact(order) {
+  const d = buildOrderDetails(order);
+  const addr = order.shippingAddress || {};
+  const items = order.items || [];
+  // With several products, each one needs its own quantity
+  const products = items.length > 1 ? d.products : d.products.map((line) => line.replace(/ x \d+$/, ''));
+
+  const fields = {
+    Order_id: d.orderId,
+    Order_date: new Date(order.createdAt || Date.now()).toLocaleDateString('en-IN', {
+      timeZone: 'Asia/Kolkata',
+      day: '2-digit',
+      month: 'short',
+      year: 'numeric',
+    }),
+    'Product name': shortProductList(products, 300),
+    'Total quantity': items.reduce((sum, item) => sum + Number(item.quantity || 0), 0),
+    'Payment mode': d.paymentMethod,
+    'Total amount': Number(order.pricing?.grandTotal || 0).toFixed(2),
+    'address line 1': shorten(clean(addr.address), 200),
+    'address line 2': shorten([addr.apartment, addr.postOffice, addr.district].map(clean).filter(Boolean).join(', '), 200),
+    city: clean(addr.city),
+    state: clean(addr.state),
+    pincode: clean(addr.pincode),
+    country: clean(addr.country),
+  };
+
+  return {
+    phone: internationalPhone(addr.phone),
+    full_name: shorten(d.customerName, 60),
+    actions: [
+      // WhatsApp refuses templates with an empty value
+      ...Object.entries(fields).map(([name, value]) => ({
+        action: 'set_field_value',
+        field_name: name,
+        value: String(value) || '-',
+      })),
+      { action: 'send_flow', flow_id: URBANCHAT_FLOW_ID },
+    ],
+  };
+}
+
+/** Phone number with country code, or '' when it is not usable */
+function internationalPhone(value) {
+  const phone = String(value ?? '').replace(/[^\d+]/g, '');
+  const indian = phone.match(/^(?:\+?91|0)?([6-9]\d{9})$/);
+  if (indian) return `+91${indian[1]}`;
+  return /^\+(?!91)[1-9]\d{7,14}$/.test(phone) ? phone : '';
+}
+
 // ---------------------------------------------------------------------------
 // Senders
 // ---------------------------------------------------------------------------
@@ -136,12 +193,14 @@ export function buildWhatsAppParameters(order) {
 /**
  * unclear = true means the provider may already have accepted the message.
  * code must never contain secrets or customer details: it is logged and stored.
+ * response is the provider's reply, stored for the admin but never logged.
  */
 class SendError extends Error {
-  constructor(code, unclear = false) {
+  constructor(code, unclear = false, response = undefined) {
     super(code);
     this.code = code;
     this.unclear = unclear;
+    this.response = response;
   }
 }
 
@@ -238,19 +297,72 @@ async function sendWhatsApp(order) {
   throw new SendError(`whatsapp_http_${response.status}${metaCode ? `_${metaCode}` : ''}`, unclear);
 }
 
+/** Send the customer's order confirmation. Returns UrbanChat's reply. */
+async function sendUrbanChat(order) {
+  const token = env('URBANCHAT_ACCESS_TOKEN');
+  const contact = buildUrbanChatContact(order);
+  if (!contact.phone) throw new SendError('urbanchat_invalid_phone');
+
+  let response;
+  let raw;
+  try {
+    response = await fetch(URBANCHAT_URL, {
+      method: 'POST',
+      headers: { 'X-ACCESS-TOKEN': token, 'Content-Type': 'application/json', Accept: 'application/json' },
+      body: JSON.stringify(contact),
+      redirect: 'error', // never pass the token on to another address
+      signal: AbortSignal.timeout(SEND_TIMEOUT_MS),
+    });
+    raw = await response.text();
+  } catch (err) {
+    const code = err?.cause?.code || err?.name;
+    throw new SendError(`urbanchat_${safeCode(code) || 'error'}`, !NOT_CONNECTED_CODES.has(code));
+  }
+
+  let body = null;
+  try {
+    body = JSON.parse(raw);
+  } catch {
+    // Not JSON: handled below
+  }
+
+  const text = body?.error?.message || body?.message || (typeof body?.error === 'string' ? body.error : '');
+  const reply = {
+    httpStatus: response.status,
+    message: shorten(clean(text).replaceAll(token, '[hidden]'), 200),
+  };
+
+  // UrbanChat can report an error with HTTP status 200
+  const refused = Boolean(body?.error) || body?.success === false;
+  if (response.ok && body && typeof body === 'object' && !refused) return reply;
+
+  const errorCode = safeCode(body?.error?.code);
+  // After a 5xx error or an unreadable reply the message may have gone out
+  const unclear = response.ok ? !refused : response.status >= 500 && response.status !== 503;
+  throw new SendError(`urbanchat_http_${response.status}${errorCode ? `_${errorCode}` : ''}`, unclear, reply);
+}
+
 const CHANNELS = {
   email: {
+    ownerAlert: true,
     required: ['OWNER_NOTIFY_EMAIL', 'SMTP_HOST', 'SMTP_USER', 'SMTP_PASS'],
     send: sendEmail,
   },
   whatsapp: {
+    ownerAlert: true,
     required: ['OWNER_NOTIFY_WHATSAPP', 'WHATSAPP_PHONE_NUMBER_ID', 'WHATSAPP_ACCESS_TOKEN'],
     send: sendWhatsApp,
   },
+  urbanchat: {
+    required: ['URBANCHAT_ACCESS_TOKEN'],
+    send: sendUrbanChat,
+  },
 };
 
+const isAllowed = (name) => !CHANNELS[name].ownerAlert || isEnabled();
+
 const configuredChannels = () =>
-  Object.keys(CHANNELS).filter((name) => CHANNELS[name].required.every((key) => env(key)));
+  Object.keys(CHANNELS).filter((name) => isAllowed(name) && CHANNELS[name].required.every((key) => env(key)));
 
 // ---------------------------------------------------------------------------
 // Delivery: claim -> send -> record the result
@@ -290,31 +402,33 @@ async function deliver(order, channel) {
 
   const save = (fields) => OrderNotification.updateOne({ _id: record._id }, { $set: fields });
 
+  let response = null;
   try {
-    await CHANNELS[channel].send(order);
+    response = (await CHANNELS[channel].send(order)) || null;
   } catch (err) {
     const code = err instanceof SendError ? err.code : 'internal_error';
     const unclear = err instanceof SendError && err.unclear;
+    response = err?.response || null;
 
     if (unclear) {
       console.warn(`[Order Alert] ${orderId} ${channel}: result unclear (${code}); not resending`);
-      await save({ status: 'unknown', lastError: code });
+      await save({ status: 'unknown', lastError: code, response });
     } else if (record.attempts < MAX_ATTEMPTS) {
       const delayMs = RETRY_DELAYS_MS[record.attempts - 1];
       console.warn(
         `[Order Alert] ${orderId} ${channel}: attempt ${record.attempts} failed (${code}); retrying in ${delayMs / 1000}s`
       );
-      await save({ status: 'retry', lastError: code, nextAttemptAt: new Date(Date.now() + delayMs) });
+      await save({ status: 'retry', lastError: code, response, nextAttemptAt: new Date(Date.now() + delayMs) });
       scheduleRetry(order, channel, delayMs + 50);
     } else {
       console.error(`[Order Alert] ${orderId} ${channel}: failed after ${record.attempts} attempts (${code})`);
-      await save({ status: 'failed', lastError: code });
+      await save({ status: 'failed', lastError: code, response });
     }
     return;
   }
 
   console.log(`[Order Alert] ${orderId} ${channel}: sent`);
-  await save({ status: 'sent', sentAt: new Date(), lastError: '' });
+  await save({ status: 'sent', sentAt: new Date(), lastError: '', response });
 }
 
 function logInternalError(orderId, channel, err) {
@@ -326,12 +440,12 @@ function logInternalError(orderId, channel, err) {
 // ---------------------------------------------------------------------------
 
 /**
- * Alert the owner about a confirmed order (COD saved, or online payment completed).
+ * Send the messages about a confirmed order (COD saved, or online payment completed).
  * Returns immediately; do not await. Never throws.
  */
 export function notifyOrderConfirmed(order) {
   try {
-    if (!isEnabled() || !isDbConnected() || !order?.orderId) return;
+    if (!isDbConnected() || !order?.orderId) return;
     const snapshot = typeof order.toObject === 'function' ? order.toObject() : order;
     for (const channel of configuredChannels()) {
       setImmediate(() => {
@@ -378,14 +492,10 @@ const confirmedAt = (order) =>
 export async function resumeMissedOrderNotifications() {
   try {
     if (!isDbConnected()) return;
-    if (!isEnabled()) {
-      await syncActivations([]);
-      return;
-    }
 
     for (const [name, { required }] of Object.entries(CHANNELS)) {
       const missing = required.filter((key) => !env(key));
-      if (missing.length) console.warn(`[Order Alert] ${name} is off; not set: ${missing.join(', ')}`);
+      if (missing.length && isEnabled()) console.warn(`[Order Alert] ${name} is off; not set: ${missing.join(', ')}`);
     }
 
     const channels = configuredChannels();

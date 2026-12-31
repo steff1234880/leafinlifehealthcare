@@ -118,7 +118,7 @@ async function completeLinkedOrderInDb(rzpOrderId, paymentId, signature) {
     )) || (await createOrderFromAttempt(rzpOrderId, paymentId, signature));
 
   if (completed) {
-    notifyOrderConfirmed(completed); // background owner alert; never throws
+    notifyOrderConfirmed(completed); // messages in the background; never throws
     for (const item of completed.items) {
       await adjustItemStock(item, -item.quantity);
     }

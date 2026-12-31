@@ -88,6 +88,33 @@ Good to know:
 - Runtime logs show `[Order Alert] <order ID> <channel>: sent` or an error code, never customer details.
 - `sent` means Gmail or Meta accepted the message, not that it was delivered or read.
 
+## WhatsApp order confirmation to the customer (UrbanChat)
+
+| Name | Value |
+|---|---|
+| `URBANCHAT_ACCESS_TOKEN` | **secret**: UrbanChat API token. The confirmation is on when this is set |
+
+Sent once per order: COD when the order is saved, online after the server has verified the payment. Orders
+confirmed before the token was first set are never messaged. A clear failure is tried 3 times in about
+70 seconds; an unclear one (e.g. a timeout) is not repeated, so a customer never gets two messages. The result
+is shown in Admin -> Orders -> View Details. `Sent` means UrbanChat accepted the request, not that WhatsApp
+delivered it. The endpoint, flow ID and field names are in `backend/src/services/orderNotifications.js`.
+
+It does not depend on `ORDER_NOTIFICATIONS_ENABLED`, which is only for the owner alerts above.
+
+Before switching it on, check in UrbanChat:
+
+1. Flow `1798624284982` is published and sends an approved WhatsApp template.
+2. These custom fields exist with exactly these names, as **Text** fields: `Order_id`, `Order_date`,
+   `Product name`, `Total quantity`, `Payment mode`, `Total amount`, `address line 1`,
+   `address line 2`, `city`, `state`, `pincode`, `country`. `Total amount` is sent without a currency sign
+   (`410.00`), so the template must contain it.
+
+To switch it on: deploy this version, add `URBANCHAT_ACCESS_TOKEN` under Environment Variables in Hostinger
+(leave the others unchanged), then **Save and redeploy**. Every order confirmed from then on is messaged.
+To switch it off: remove the variable and redeploy. Never put the token in the code, in Git or in a `VITE_`
+variable.
+
 ## MongoDB Atlas
 
 Network Access already allows `0.0.0.0/0` ("Hostinger"), so the Hostinger server can connect.

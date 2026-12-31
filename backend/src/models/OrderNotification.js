@@ -1,8 +1,8 @@
 import mongoose from 'mongoose';
 
 /**
- * One record per order and channel, used only to prevent duplicate owner alerts
- * and to track retries. It holds no customer details.
+ * One record per order and channel, used to prevent duplicate messages, to track
+ * retries and to show the result to the admin. It holds no customer details.
  *
  * _id is "<orderId>:<channel>", so MongoDB itself guarantees uniqueness even when
  * several app processes handle the same order at the same moment.
@@ -18,7 +18,7 @@ const orderNotificationSchema = new mongoose.Schema(
   {
     _id: { type: String },
     orderId: { type: String, required: true },
-    channel: { type: String, enum: ['email', 'whatsapp'], required: true },
+    channel: { type: String, enum: ['email', 'whatsapp', 'urbanchat'], required: true },
     status: {
       type: String,
       enum: ['sending', 'retry', 'sent', 'failed', 'unknown'],
@@ -28,6 +28,10 @@ const orderNotificationSchema = new mongoose.Schema(
     nextAttemptAt: { type: Date },
     sentAt: { type: Date },
     lastError: { type: String, default: '' },
+    // UrbanChat only: its reply to the latest attempt
+    response: {
+      type: new mongoose.Schema({ httpStatus: Number, message: String }, { _id: false }),
+    },
   },
   {
     timestamps: true,

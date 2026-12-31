@@ -5,6 +5,45 @@ import { getPaymentStatusLabel } from '../../utils/orderStatus';
 import { formatShippingDate, getTrackingUrl } from '../../utils/shipment';
 import ShipOrderDialog from '../components/ShipOrderDialog';
 
+const WHATSAPP_STATUS = {
+  sending: { label: 'Sending', color: 'text-amber-700' },
+  retry: { label: 'Failed, trying again', color: 'text-amber-700' },
+  sent: { label: 'Sent to UrbanChat', color: 'text-[#586c38]' },
+  failed: { label: 'Failed', color: 'text-red-600' },
+  unknown: { label: 'Not confirmed by UrbanChat', color: 'text-red-600' },
+};
+
+const formatDateTime = (value) => new Date(value).toLocaleString('en-IN', { timeZone: 'Asia/Kolkata' });
+
+// Result of the customer's WhatsApp order confirmation
+function WhatsAppConfirmation({ confirmation }) {
+  if (!confirmation) return <p className="text-stone-500 m-0">No WhatsApp confirmation was sent for this order.</p>;
+
+  const { status, attempts, sentAt, updatedAt, lastError, response } = confirmation;
+  const { label, color } = WHATSAPP_STATUS[status] || { label: status, color: 'text-stone-700' };
+  const reply = [response?.httpStatus && `HTTP ${response.httpStatus}`, response?.message].filter(Boolean).join(' - ');
+
+  return (
+    <div className="text-stone-600 space-y-1">
+      <p className="m-0">
+        <span className="font-semibold text-stone-700">Status:</span>{' '}
+        <span className={`font-semibold ${color}`}>{label}</span> on {formatDateTime(sentAt || updatedAt)}
+        {attempts > 1 && ` (${attempts} attempts)`}
+      </p>
+      {reply && (
+        <p className="m-0 break-words">
+          <span className="font-semibold text-stone-700">UrbanChat reply:</span> {reply}
+        </p>
+      )}
+      {lastError && (
+        <p className="m-0 break-words">
+          <span className="font-semibold text-stone-700">Error:</span> {lastError}
+        </p>
+      )}
+    </div>
+  );
+}
+
 export default function AdminOrdersPage() {
   const { orders, products, updateOrderStatus, markOrderShipped, cancelOrder } = useAdmin();
 
@@ -209,6 +248,11 @@ export default function AdminOrdersPage() {
                           <option value="Delivered">Delivered</option>
                           <option value="Cancelled">Cancelled</option>
                         </select>
+                        {['failed', 'unknown'].includes(ord.whatsappConfirmation?.status) && (
+                          <span className="block mt-1 text-[11px] text-red-600 font-medium">
+                            WhatsApp: {ord.whatsappConfirmation.status === 'failed' ? 'failed' : 'not confirmed'}
+                          </span>
+                        )}
                       </td>
                       <td className="py-3 px-4 text-right whitespace-nowrap">
                         <button
@@ -387,6 +431,14 @@ export default function AdminOrdersPage() {
                   </p>
                 )}
               </div>
+            </div>
+
+            {/* WhatsApp Order Confirmation */}
+            <div className="py-4 border-b border-stone-100 text-xs">
+              <p className="font-semibold text-stone-900 uppercase tracking-wider text-[11px] m-0 mb-1">
+                WhatsApp Confirmation
+              </p>
+              <WhatsAppConfirmation confirmation={selectedOrder.whatsappConfirmation} />
             </div>
 
             {/* Line Items */}

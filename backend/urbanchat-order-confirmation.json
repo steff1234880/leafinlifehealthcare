@@ -1,0 +1,19 @@
+{
+  "phone": "{{customer_phone}}",
+  "full_name": "{{customer_full_name}}",
+  "actions": [
+    {"action": "set_field_value", "field_name": "Order_id", "value": "{{order_id}}"},
+    {"action": "set_field_value", "field_name": "Order_date", "value": "{{order_date}}"},
+    {"action": "set_field_value", "field_name": "Product name", "value": "{{product_names}}"},
+    {"action": "set_field_value", "field_name": "Total quantity", "value": "{{total_quantity}}"},
+    {"action": "set_field_value", "field_name": "Payment mode", "value": "{{payment_mode}}"},
+    {"action": "set_field_value", "field_name": "Total amount", "value": "{{total_amount}}"},
+    {"action": "set_field_value", "field_name": "address line 1", "value": "{{address_line_1}}"},
+    {"action": "set_field_value", "field_name": "address line 2", "value": "{{address_line_2}}"},
+    {"action": "set_field_value", "field_name": "city", "value": "{{city}}"},
+    {"action": "set_field_value", "field_name": "state", "value": "{{state}}"},
+    {"action": "set_field_value", "field_name": "pincode", "value": "{{pincode}}"},
+    {"action": "set_field_value", "field_name": "country", "value": "{{country}}"},
+    {"action": "send_flow", "flow_id": "1798624284982"}
+  ]
+}

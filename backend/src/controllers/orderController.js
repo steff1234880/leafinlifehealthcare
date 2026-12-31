@@ -2,6 +2,7 @@ import crypto from 'crypto';
 import mongoose from 'mongoose';
 import { Order, EXCLUDE_UNPAID_ONLINE } from '../models/Order.js';
 import { createOrderWithNextId } from '../models/OrderCounter.js';
+import { OrderNotification } from '../models/OrderNotification.js';
 import { Product } from '../models/Product.js';
 import { adjustItemStock, findRequestedVariant, unknownVariantError } from '../models/ProductStock.js';
 import { Cart } from '../models/Cart.js';
@@ -345,7 +346,7 @@ export async function createOrder(req, res, next) {
       // Create Mongoose Order
       const newOrder = await createOrderWithNextId(orderPayload);
 
-      // Alert the owner in the background. Online orders are alerted once paid.
+      // Order confirmation messages, in the background. For online orders: once paid.
       if (isCod) notifyOrderConfirmed(newOrder);
 
       // If COD order, reduce stock immediately and clear user cart
@@ -572,11 +573,21 @@ export async function cancelOrder(req, res, next) {
 export async function getAllOrdersAdmin(req, res, next) {
   try {
     if (isDbConnected()) {
-      const orders = await Order.find(EXCLUDE_UNPAID_ONLINE).sort({ createdAt: -1 });
+      const [orders, confirmations] = await Promise.all([
+        Order.find(EXCLUDE_UNPAID_ONLINE).sort({ createdAt: -1 }),
+        OrderNotification.find({ channel: 'urbanchat' })
+          .select('orderId status attempts sentAt lastError response updatedAt')
+          .lean(),
+      ]);
+      const confirmationByOrder = new Map(confirmations.map((c) => [c.orderId, c]));
       return res.status(200).json({
         success: true,
         count: orders.length,
-        orders,
+        // The customer's WhatsApp confirmation; null when none was started for the order
+        orders: orders.map((order) => ({
+          ...order.toJSON(),
+          whatsappConfirmation: confirmationByOrder.get(order.orderId) || null,
+        })),
       });
     }
 
